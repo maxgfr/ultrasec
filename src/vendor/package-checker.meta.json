@@ -1,9 +1,9 @@
 {
-  "tag": "v1.17.29",
-  "scriptVersion": "1.17.29",
+  "tag": "v1.17.30",
+  "scriptVersion": "1.17.30",
   "sha256": {
-    "package-checker.sh": "d2f1c87f24868c52ebb305d43efb6d69f59e87f095f904f5bb12d43db873a575",
-    "package-checker-script.ts": "3a27f22b48bda81927cd224ef48976c820ccc108b727655c653477068b5c6855"
+    "package-checker.sh": "618b084f0a5e49c35476f9afac5aa347f388a5385954084a8849cfea215372c8",
+    "package-checker-script.ts": "96a0f4120e86b68cba19ca84f17dc1a484ca813d2573e4106729f6ebe0480e3d"
   },
-  "syncedAt": "2026-11-28T14:14:28.821Z"
+  "syncedAt": "2026-11-29T14:17:47.671Z"
 }
