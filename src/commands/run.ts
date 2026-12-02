@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { flagStr, flagBool, listFlag, numFlag, println, eprintln, type ParsedArgs, listCapped } from "../util.js";
 import { wantsMdTwin } from "../stage.js";
-import { CliAgentRunner, resolveTemplate } from "../powered/agent.js";
+import { CliAgentRunner, poweredNotice, resolveTemplate } from "../powered/agent.js";
 import { runPipeline, ALL_STAGES, type StageName, type PipelineOptions } from "../powered/pipeline.js";
 
 // `ultrasec run --repo <dir> [--out <run>] [--powered] [--agent "<cli> … {prompt}"]
@@ -70,6 +70,7 @@ export function runRun(args: ParsedArgs): number {
   if (powered && agent) {
     opts.runner = new CliAgentRunner(agent);
     if (crossCheck) opts.crossRunner = new CliAgentRunner(crossCheck);
+    eprintln(`ultrasec run: ${poweredNotice(repo, run, [agent, crossCheck])}`);
   }
 
   let res: ReturnType<typeof runPipeline>;

@@ -79,6 +79,17 @@ lessons: [deep-audit-playbook.md](deep-audit-playbook.md); flags: [commands.md](
 or broad filesystem access. The worklists contain attacker-influenced source. Sandbox it, or
 stay in the default keyless mode and adjudicate yourself.
 
+## What leaves the machine, and the per-run yes
+
+`--powered`, `--cross-check` and `council --models` are the only paths by which repo content
+reaches another model provider, and each is opt-in **per run**. Before adding one, tell the user
+which CLI will be started and what it reads — the run's worklists (source excerpts) and, through
+its own tools, the repo for `--powered`; every committed file at HEAD for `council` — and add the
+flag only on their explicit yes. The engine prints the same notice on stderr before the first
+call. Never place a secret value in a prompt, brief, `CONTEXT.md` or report: cite where it is
+and mask it. If the scan found committed live secrets, they are part of what the CLI reads —
+say so before asking, so the user can rotate them or decline.
+
 ## Security model
 
 - **ultrasec holds no keys.** API keys live in your agent CLI,

@@ -4,7 +4,7 @@ import { enginePath, flagBool, flagStr, isScannableDir, listFlag, println, eprin
 import { runScan } from "./scan.js";
 import { runCouncil } from "./council.js";
 import { cleanRunDir } from "./clean.js";
-import { CliAgentRunner, resolveTemplate } from "../powered/agent.js";
+import { CliAgentRunner, poweredNotice, resolveTemplate } from "../powered/agent.js";
 import { runPipeline, ALL_STAGES, type PipelineOptions, type StageName } from "../powered/pipeline.js";
 import { loadDossier } from "../store.js";
 import { statusLine } from "../render/audit-report.js";
@@ -134,6 +134,7 @@ export async function runAudit(args: ParsedArgs): Promise<number> {
     opts.runner = new CliAgentRunner(agent);
     const cross = flagStr(args, "cross-check");
     if (cross) opts.crossRunner = new CliAgentRunner(cross);
+    eprintln(`ultrasec audit: ${poweredNotice(repo, run, [agent, cross])}`);
   }
   let res: ReturnType<typeof runPipeline>;
   try {

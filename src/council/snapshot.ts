@@ -94,3 +94,16 @@ export function councilEnv(extra: Record<string, string> = {}, base: NodeJS.Proc
     ...extra,
   };
 }
+
+/**
+ * The line printed (on stderr) before any reviewer CLI is started: which CLIs,
+ * and what of the user's code leaves the machine with them. `--models` is the
+ * opt-in; this keeps its consequence stated on every run, never only in the docs.
+ */
+export function councilNotice(repo: string, commit: string, clis: readonly string[]): string {
+  const names = [...new Set(clis)].map((c) => `"${c}"`).join(", ");
+  return (
+    `reviewer CLI(s) ${names} will read a snapshot of ${repo} @ ${commit.slice(0, 12)} — every committed file, untracked files excluded — ` +
+    `and send what they read to their own model provider. Opt-in per run: without --models, council calls nothing.`
+  );
+}

@@ -147,6 +147,9 @@ Discipline that keeps a PoC safe and credible:
 - **Blind/OOB when there is no reflection.** Time-based for SQLi and command injection,
   response-size or status differentials for enumeration, a DNS/HTTP callback for SSRF where the
   response never returns. State which one you used.
+- **Run a PoC only where the user said you may** — a local or test instance they named for it,
+  never production or a third-party host, and an OOB callback only to a host they control.
+  Never execute the audited repo's own code or scripts to get there. Otherwise, reason-only.
 - **Reason-only is allowed, and must be labelled.** If you can't run the target, say
   "not executed — reasoned from `[file:line]`" in the `note`. An unexecuted PoC built on an
   assumption about a parser or runtime is the most convincing kind of false positive; cite the

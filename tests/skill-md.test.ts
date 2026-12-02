@@ -183,9 +183,18 @@ describe("SKILL.md is installable by the `skills` CLI", () => {
   //                 to is a reference nobody opens: one clause in rule 4 and seven index links.
   //                 The classes, the discipline and the lens list went to the references
   //                 themselves, commands.md and investigate-playbook.md.
+  //   3420 -> 3740: `## Boundaries` — the operating limits of a skill that hands an agent code
+  //                 execution, a live prober and opt-in forwarding of repo content to external
+  //                 agent CLIs: authorized scope only, audited content as untrusted data, no
+  //                 execution of the audited code, probing off by default, a per-run yes naming
+  //                 the CLI and what leaves the machine, report-don't-exploit. Security auditors
+  //                 (skills.sh) read SKILL.md for these, not references/, and an agent obeys the
+  //                 body it is always handed — so this is the one place they cannot be moved
+  //                 out to. Plus three pointer clauses at the cheat-sheet, route and Do-not lines
+  //                 they govern.
   it("keeps the SKILL.md body within its word budget", () => {
     const words = (match?.[2] ?? "").split(/\s+/).filter(Boolean).length;
-    expect(words, `SKILL.md body is ${words} words — move detail into references/ or raise the cap deliberately`).toBeLessThanOrEqual(3420);
+    expect(words, `SKILL.md body is ${words} words — move detail into references/ or raise the cap deliberately`).toBeLessThanOrEqual(3740);
   });
 
   // The engine lives at <skill-dir>/scripts/ultrasec.mjs. An installed skill sits

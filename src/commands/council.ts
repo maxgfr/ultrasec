@@ -39,7 +39,7 @@ import {
   type ReviewerRegistry,
 } from "../council/reviewers.js";
 import { defaultSpawner, runReviewer, type CouncilSpawner, type RunnerContext } from "../council/runner.js";
-import { ensureSnapshot, snapshotFiles } from "../council/snapshot.js";
+import { councilNotice, ensureSnapshot, snapshotFiles } from "../council/snapshot.js";
 import { compilePlaceholderPatterns } from "../placeholders.js";
 
 // `ultrasec council --run <dir> [--repo .] [--phase blind|devil] --models "<reviewer>:<model>,…"
@@ -256,6 +256,7 @@ async function resumeMode(
   if (existsSync(kept)) copyFileSync(kept, join(snap.dir, briefName(rec.phase, rec.name)));
   else writeBrief(run, snap.dir, rec.phase, reviewer, ctxBase.lang, ledger, dossier);
   const ctx: RunnerContext = { ...ctxBase, snapshot: snap.dir, phase: rec.phase };
+  eprintln(`ultrasec council: ${councilNotice(repo, snap.commit, [reviewer.cli])}`);
   const next = await runReviewer(ctx, reviewer, rec);
   upsertReviewer(ledger, next);
   saveLedger(run, ledger);
@@ -302,6 +303,8 @@ async function modelsMode(
 
   for (const r of reviewers) writeBrief(run, snap.dir, phase, r, lang, ledger, dossier);
   const ctx: RunnerContext = { ...ctxBase, snapshot: snap.dir, phase };
+  const clis = reviewers.map((r) => r.cli);
+  eprintln(`ultrasec council: ${councilNotice(repo, snap.commit, clis)}`);
   if (!json)
     println(`ultrasec council --phase ${phase} → ${councilDir(run)} (${reviewers.length} reviewer(s) in parallel on snapshot ${snap.commit.slice(0, 12)})`);
   const records = await Promise.all(reviewers.map((r) => runReviewer(ctx, r)));

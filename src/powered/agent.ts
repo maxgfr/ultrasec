@@ -43,6 +43,20 @@ export function buildAgentArgv(tpl: string, instruction: string, run: string): s
   return resolveTemplate(tpl).argv(instruction, run);
 }
 
+/**
+ * The line printed (on stderr) before the first external agent call: which CLI
+ * is started and what of the user's code it is handed. The opt-in itself is the
+ * `--powered` flag; this keeps what leaves the machine stated on every run,
+ * never only in the docs.
+ */
+export function poweredNotice(repo: string, run: string, templates: readonly (string | undefined)[]): string {
+  const clis = [...new Set(templates.filter((t): t is string => !!t).map((t) => resolveTemplate(t).name))];
+  return (
+    `external agent CLI(s) ${clis.map((c) => `"${c}"`).join(", ")} will read ${run} (worklists with source excerpts of ${repo}) ` +
+    `and may read ${repo} itself; what they read goes to their own model provider. Opt-in per run: drop --powered to keep everything local.`
+  );
+}
+
 export interface AgentTask {
   /** Stage name (e.g. "verify"), for logging. */
   stage: string;

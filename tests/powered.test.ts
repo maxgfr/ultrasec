@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildAgentArgv, resolveTemplate, CliAgentRunner, type AgentRunner, type AgentTask, type SpawnFn } from "../src/powered/agent.js";
+import { buildAgentArgv, poweredNotice, resolveTemplate, CliAgentRunner, type AgentRunner, type AgentTask, type SpawnFn } from "../src/powered/agent.js";
 import { runPipeline, reconcileCrossCheck, ALL_STAGES, type StageName } from "../src/powered/pipeline.js";
 import { loadDossier, writeDossier } from "../src/store.js";
 import { BROCARDS, type Finding } from "../src/types.js";
@@ -26,6 +26,14 @@ describe("agent argv hardening", () => {
 
   it("rejects a template that does not pass the instruction", () => {
     expect(() => resolveTemplate("mytool")).toThrow(/\{prompt\}/);
+  });
+
+  it("names every CLI started and what of the repo it is handed", () => {
+    const n = poweredNotice("/src/app", "/src/app/.ultrasec", ["mytool exec {prompt}", "othertool run {prompt}", undefined]);
+    expect(n).toContain('"mytool", "othertool"');
+    expect(n).toContain("/src/app/.ultrasec");
+    expect(n).toMatch(/model provider/);
+    expect(n).toMatch(/drop --powered/);
   });
 });
 
