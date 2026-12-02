@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [1.122.2](https://github.com/maxgfr/ultrasec/compare/v1.122.1...v1.122.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **skill:** state the audit's operating boundaries and disclose what leaves the machine ([#55](https://github.com/maxgfr/ultrasec/issues/55)) ([baf8a86](https://github.com/maxgfr/ultrasec/commit/baf8a86cc00b9f654b0b1ef3aff6163fc3d908b7))
+
 ## [1.122.1](https://github.com/maxgfr/ultrasec/compare/v1.122.0...v1.122.1) (2026-12-02)
 
 
