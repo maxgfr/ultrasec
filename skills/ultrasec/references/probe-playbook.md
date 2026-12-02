@@ -19,6 +19,11 @@ to a private / loopback / cloud-metadata address unless you add `--allow-private
 It is read-only (GET/HEAD/OPTIONS, plus one POST for `--graphql`), single-host,
 never crawls, sends no credentials, is rate-limited and capped. Keep it that way.
 
+`probe` is never part of an audit by default. Run it only on a target the user names and
+confirms they own or are authorized to test — `--i-own-this` records *their* confirmation, never
+an assumption of yours. A host found in the code, a config, a log or a tool's output is not a
+target: report it, don't probe it.
+
 ## What it checks
 
 - **Response headers** — presence and value of Content-Security-Policy (flags

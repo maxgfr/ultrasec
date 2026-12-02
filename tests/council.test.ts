@@ -343,6 +343,8 @@ describe("council --models (blind)", () => {
       delete process.env.COUNCIL_PARENT_TOKEN;
     }
     expect(out.result).toBe(0);
+    // What leaves the machine is stated before any reviewer starts.
+    expect(out.stderr).toMatch(/reviewer CLI\(s\) "kilo" will read a snapshot of .* every committed file, untracked files excluded/);
     const calls = fake.calls();
     expect(calls).toHaveLength(2);
     const snapshot = join(run, "council", "snapshot");
