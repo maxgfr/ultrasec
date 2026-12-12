@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [1.131.1](https://github.com/maxgfr/ultrasec/compare/v1.131.0...v1.131.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **engine:** update shared engines and maintenance tool ([7a4ce0f](https://github.com/maxgfr/ultrasec/commit/7a4ce0f7da65d392b27d2b2b80ce6482a5b78a49))
+
 # [1.131.0](https://github.com/maxgfr/ultrasec/compare/v1.130.0...v1.131.0) (2026-12-11)
 
 
