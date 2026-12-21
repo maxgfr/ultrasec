@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+# [1.141.0](https://github.com/maxgfr/ultrasec/compare/v1.140.0...v1.141.0) (2026-12-21)
+
+
+### Features
+
+* **deps:** re-pin package-checker at v1.18.22 ([2f79ac8](https://github.com/maxgfr/ultrasec/commit/2f79ac81aa4f5274dd9440cb6a021996218be3cc))
+
 # [1.140.0](https://github.com/maxgfr/ultrasec/compare/v1.139.0...v1.140.0) (2026-12-20)
 
 
