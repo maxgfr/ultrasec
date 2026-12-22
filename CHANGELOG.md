@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+# [1.143.0](https://github.com/maxgfr/ultrasec/compare/v1.142.1...v1.143.0) (2026-12-22)
+
+
+### Bug Fixes
+
+* a scanner that died, a stale answer or a mistyped flag no longer reads as a clean audit ([0f379b3](https://github.com/maxgfr/ultrasec/commit/0f379b3a439855ec23c472a64b03927a45d54722))
+* close false negatives and false-clean reports in the triage and scanner passes ([4809f7c](https://github.com/maxgfr/ultrasec/commit/4809f7c24e32af0970441bc855c1fb68bd6e1cae))
+* **skill:** shorten SKILL.md and merge its references ([74c8675](https://github.com/maxgfr/ultrasec/commit/74c867531e2eaaa299ab8cf11e6954f05aea1a49))
+
+
+### Features
+
+* **actions:** flag untrusted event text expanded inside a script ([69d2bc4](https://github.com/maxgfr/ultrasec/commit/69d2bc423f0aa051f31ea89bc0dcba5aefe85713))
+
 ## [1.142.1](https://github.com/maxgfr/ultrasec/compare/v1.142.0...v1.142.1) (2026-12-22)
 
 
