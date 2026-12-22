@@ -182,6 +182,13 @@ describe("guarddog verify", () => {
     const s = await status(printing(guarddog, JSON.stringify([row({}, { "download-package": "404" })])));
     expect(s.degraded).toMatch(/reqeusts: 404/);
   });
+
+  it("names the ecosystems it did not check: one run covers one", async () => {
+    writeFileSync(join(repo, "package.json"), "{}");
+    expect((await status(printing(guarddog, "[]"))).degraded).toBeUndefined();
+    writeFileSync(join(repo, "requirements.txt"), "requests\n");
+    expect(await status(printing(guarddog, "[]"))).toMatchObject({ status: "empty", degraded: "only npm packages were checked, not pypi" });
+  });
 });
 
 describe("what the reader sees", () => {
@@ -213,6 +220,27 @@ describe("what the reader sees", () => {
     const md = renderAuditReport(dossier([{ name: "trivy", status: "empty", findings: 0 }]), { grounding: { ok: true, dangling: 0 } });
     expect(md).toContain("**Status:** ✅");
     expect(md).toContain("_No live dependency advisory._");
+  });
+
+  it("names what was missed when a scanner of that kind completed and another did not", () => {
+    const deps = (st: Status[]) => section(renderAuditReport(dossier(st), { grounding: { ok: true, dangling: 0 } }), "Dependencies");
+    expect(deps([{ name: "npm-audit", status: "empty", findings: 0, degraded: "1 of 2 workspace(s) NOT audited — api: ECONNREFUSED" }])).toMatch(
+      /Partly checked:\*\* npm-audit: 1 of 2 workspace\(s\) NOT audited/,
+    );
+    expect(
+      deps([
+        { name: "trivy", status: "empty", findings: 0 },
+        { name: "pip-audit", status: "failed" },
+      ]),
+    ).toMatch(/Partly checked:\*\* pip-audit failed/);
+  });
+
+  it("does not read a narrower scanner, or an earlier merged pass, as the kind being checked", () => {
+    const deps = (d: Dossier) => section(renderAuditReport(d, { grounding: { ok: true, dangling: 0 } }), "Dependencies");
+    expect(deps(dossier([{ name: "guarddog", status: "empty", findings: 0 }]))).toMatch(/\*\*Not checked\*\*.*only guarddog ran/);
+    const merged = dossier([{ name: "trivy", status: "failed" }]);
+    merged.manifest.toolsRun = ["trivy"]; // completed in the pass this one was merged into
+    expect(deps(merged)).toMatch(/\*\*Not checked\*\*.*trivy failed/);
   });
 
   it("check names the dead scanner without failing the citation gate", () => {

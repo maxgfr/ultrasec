@@ -103,7 +103,7 @@ export interface ToolAdapter {
    * shapes it does not know, so without this a tool that printed an error object
    * and died is recorded as "empty" — see `report-check.ts`.
    */
-  report?(raw: string, exit: ExitInfo): ReportVerdict;
+  report?(raw: string, exit: ExitInfo, repo?: string): ReportVerdict;
   /**
    * Some tools (hadolint) scan explicit files, not a directory. When present,
    * the returned repo-relative paths are appended to argv (they resolve under
@@ -568,7 +568,7 @@ function finish(
   }
   if (failed) return { name: adapter.name, ran: true, ok: false, findings: [], note: `run failed: ${err ?? "no output"}` };
   try {
-    const verdict = adapter.report?.(stdout, exit ?? { code: 0, stderr: "" }) ?? {};
+    const verdict = adapter.report?.(stdout, exit ?? { code: 0, stderr: "" }, repo) ?? {};
     let parsed: Finding[] = [];
     let incomplete = verdict.failed;
     try {

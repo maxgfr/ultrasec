@@ -114,7 +114,9 @@ export function runEntries(dir: string): RunEntries {
   const distinct = names.filter((n) => DISTINCT.some((re) => re.test(n)));
   const shared = names.filter((n) => !distinct.includes(n) && (KEPT.has(n) || SHARED.some((re) => re.test(n))));
   const other = names.filter((n) => !distinct.includes(n) && !shared.includes(n) && n !== ".DS_Store");
-  const isRun = distinct.length > 0 || isDossier(join(dir, "findings.json")) || names.length === 0 || (other.length === 0 && shared.length > 0);
+  // `CONTEXT.md` or `REPORT.md` alone can be a run; a lone `index.html` or `cache/` is anybody's folder.
+  const ownName = shared.some((n) => /^[A-Z]+\.(json|md|html)$/.test(n));
+  const isRun = distinct.length > 0 || isDossier(join(dir, "findings.json")) || names.length === 0 || (other.length === 0 && ownName);
   if (!other.length) return { ours: names, foreign: [], isRun };
   // Next to files ultrasec did not write, `index.html` or `cache/` is more
   // likely theirs than ours, and only one of the two mistakes can be undone.

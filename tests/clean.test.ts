@@ -87,6 +87,14 @@ describe("clean — removes only what ultrasec wrote", () => {
     });
   }
 
+  it("refuses a folder that only holds names any project uses", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ultrasec-clean-site-"));
+    writeFileSync(join(dir, "index.html"), "<h1>mine</h1>");
+    mkdirSync(join(dir, "cache"));
+    for (const flags of [[], ["--all"]]) expect(runClean(parseArgs(["clean", "--run", dir, ...flags]))).toBe(2);
+    expect(has(dir, "index.html")).toBe(true);
+  });
+
   it("keeps files it did not write when a run was written over a source tree", () => {
     const dir = sourceTree(["DOSSIER.md", "VERIFY.todo.json"]);
     expect(runClean(parseArgs(["clean", "--run", dir]))).toBe(0);

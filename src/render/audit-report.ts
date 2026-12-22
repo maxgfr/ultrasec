@@ -674,16 +674,27 @@ function decidedCards(fs: readonly Finding[], ctx: Ctx): string[] {
   return L;
 }
 
+/** Scanners that answer a narrower question than their kind: hostile packages, keys that still work. */
+const NARROW_SCANNERS: ReadonlySet<string> = new Set(["guarddog", "trufflehog"]);
+
 /**
  * What an empty section is worth: "none found" only when a scanner of that kind
- * completed. Otherwise it is "not checked", which is the opposite news.
+ * completed. Otherwise it is "not checked", which is the opposite news. What the
+ * others of that kind missed is named next to it.
  */
 function noneFound(d: Dossier, kind: "dep" | "secret" | "config", none: string, builtin?: string): string {
   const names = new Set(["trivy", ...TOOLS.filter((t) => t.category === kind && t.name !== "syft").map((t) => t.name)]);
   const st = (d.manifest.toolStatus ?? []).filter((s) => names.has(s.name));
-  if (st.some((s) => s.status === "ran" || s.status === "empty") || d.manifest.toolsRun.some((n) => names.has(n))) return `_${none}_`;
+  const completed = st.filter((s) => s.status === "ran" || s.status === "empty");
+  // `toolsRun` is the union over merged passes: a scanner that failed in the last one is still in it.
+  const unstated = d.manifest.toolsRun.filter((n) => names.has(n) && !st.some((s) => s.name === n));
   const failed = st.filter((s) => s.status === "failed").map((s) => s.name);
-  const why = failed.length ? `${failed.join(", ")} failed` : "none ran";
+  if ([...completed.map((s) => s.name), ...unstated].some((n) => !NARROW_SCANNERS.has(n))) {
+    const gaps = [...failed.map((n) => `${n} failed`), ...completed.filter((s) => s.degraded).map((s) => `${s.name}: ${oneLine(s.degraded!, 200)}`)];
+    return `_${none}_${gaps.length ? ` **Partly checked:** ${gaps.join("; ")}.` : ""}`;
+  }
+  const only = completed.map((s) => s.name);
+  const why = [failed.length ? `${failed.join(", ")} failed` : "", only.length ? `only ${only.join(", ")} ran` : ""].filter(Boolean).join("; ") || "none ran";
   return `**Not checked** — no dedicated scanner completed (${why}).${builtin ? ` ${builtin}` : ""} An empty section here is not a clean result.`;
 }
 

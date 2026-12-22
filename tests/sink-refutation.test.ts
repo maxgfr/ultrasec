@@ -436,6 +436,9 @@ describe("a call whose interpreted value is constant", () => {
     expect(sql(js, "query", "pool", ["pool.query(sql, [id]);"])).toBe(true);
     expect(sql(js, "query", "pool", ["pool.query(`SELECT *", "  FROM t /* ${hint} */", "  WHERE 1 = 1`);"])).toBe(true);
     expect(sql(js, "query", "pool", ["pool.query(`SELECT *", "  FROM t", "  WHERE id = ${id}`);"])).toBe(true);
+    // On a continuation line `#{` and `//` look like comments; the interpolation went with them.
+    expect(sql(rb, "find_by_sql", "User", ['User.find_by_sql("SELECT *', "  FROM users WHERE id = #{id}", '  ORDER BY id")'])).toBe(true);
+    expect(sql(js, "query", "pool", ["pool.query(`SELECT *", "  FROM t WHERE url LIKE //${host}", "  ORDER BY id`);"])).toBe(true);
     expect(sql(py, "execute", "cur", ['cur.execute(f"SELECT * FROM t WHERE id = {uid}")'])).toBe(true);
     expect(sql(py, "execute", "cur", ['cur.execute("SELECT * FROM t WHERE id = %s" % uid)'])).toBe(true);
     expect(sql(py, "execute", "cur", ['cur.execute("SELECT * FROM t WHERE id = {}".format(uid))'])).toBe(true);

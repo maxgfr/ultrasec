@@ -30054,7 +30054,8 @@ function runEntries(dir) {
   const distinct = names.filter((n) => DISTINCT.some((re) => re.test(n)));
   const shared = names.filter((n) => !distinct.includes(n) && (KEPT.has(n) || SHARED.some((re) => re.test(n))));
   const other = names.filter((n) => !distinct.includes(n) && !shared.includes(n) && n !== ".DS_Store");
-  const isRun = distinct.length > 0 || isDossier(join31(dir, "findings.json")) || names.length === 0 || other.length === 0 && shared.length > 0;
+  const ownName = shared.some((n) => /^[A-Z]+\.(json|md|html)$/.test(n));
+  const isRun = distinct.length > 0 || isDossier(join31(dir, "findings.json")) || names.length === 0 || other.length === 0 && ownName;
   if (!other.length) return { ours: names, foreign: [], isRun };
   return { ours: distinct, foreign: names.filter((n) => !distinct.includes(n)), isRun };
 }
@@ -30997,7 +30998,7 @@ function finish(adapter, repo, { stdout, failed: failed2, err: err2, exit }, doc
   }
   if (failed2) return { name: adapter.name, ran: true, ok: false, findings: [], note: `run failed: ${err2 ?? "no output"}` };
   try {
-    const verdict = adapter.report?.(stdout, exit ?? { code: 0, stderr: "" }) ?? {};
+    const verdict = adapter.report?.(stdout, exit ?? { code: 0, stderr: "" }, repo) ?? {};
     let parsed2 = [];
     let incomplete = verdict.failed;
     try {
@@ -33415,6 +33416,7 @@ var HASH_COMMENT_LANGS = /* @__PURE__ */ new Set(["python", "ruby", "php", "shel
 function scanStatementLine(text, hash) {
   let clean = "";
   let commented = false;
+  let cut = false;
   let net = 0;
   let quote = null;
   for (let i2 = 0; i2 < text.length; i2++) {
@@ -33434,7 +33436,10 @@ function scanStatementLine(text, hash) {
       clean += ch;
       continue;
     }
-    if (ch === "/" && text[i2 + 1] === "/") break;
+    if (ch === "/" && text[i2 + 1] === "/") {
+      cut = true;
+      break;
+    }
     if (ch === "/" && text[i2 + 1] === "*") {
       const end = text.indexOf("*/", i2 + 2);
       commented = true;
@@ -33442,12 +33447,15 @@ function scanStatementLine(text, hash) {
       i2 = end + 1;
       continue;
     }
-    if (hash && ch === "#" && text[i2 + 1] !== "[") break;
+    if (hash && ch === "#" && text[i2 + 1] !== "[") {
+      cut = true;
+      break;
+    }
     if (ch === "(") net++;
     else if (ch === ")") net--;
     clean += ch;
   }
-  return { clean, net, commented };
+  return { clean, net, commented, cut };
 }
 function codeOfLine(text, langId) {
   return scanStatementLine(text, HASH_COMMENT_LANGS.has(langId)).clean;
@@ -33502,7 +33510,7 @@ function statementAt(lines5, line2, langId, maxLines = MAX_CONTINUATION_LINES) {
     const cont = scanStatementLine(next, hash);
     clean += ` ${cont.clean}`;
     depth += cont.net;
-    commented ||= cont.commented;
+    commented ||= cont.commented || cont.cut;
   }
   return { ...analyzeStatement(clean), commented };
 }
@@ -36153,6 +36161,12 @@ var AI_ACTIONS = [
 ];
 var PROMPT_KEY = /^\s*(?:-\s+)?(?:direct_)?(?:prompt|prompt_file|instructions|user_prompt|query|input|system_prompt|message)\s*:/i;
 var UNTRUSTED_CTX = /\$\{\{\s*(?:github\.event\.[a-z_.]*(?:title|body|name|label|ref|login|message|comment)|github\.head_ref|github\.event\.issue|github\.event\.comment|github\.event\.pull_request|inputs\.)/i;
+var SCRIPT_INJECTABLE = /github\.head_ref\b|github\.event\.(?:issue|pull_request|discussion|comment|review|review_comment)\.(?:title|body)\b|github\.event\.pull_request\.head\.(?:ref|label|repo\.default_branch)\b|github\.event\.(?:head_commit|commits(?:\[\d+\]|\.\*)|workflow_run\.head_commit)\.(?:message|author\.(?:name|email))\b|github\.event\.workflow_run\.head_branch\b|github\.event\.pages(?:\[\d+\]|\.\*)\.page_name\b/;
+var BOOLEAN_CALL = /\b(?:contains|startsWith|endsWith)\([^()]*\)/g;
+function injectsIntoScript(text) {
+  return [...text.matchAll(/\$\{\{(.*?)\}\}/g)].some((m) => SCRIPT_INJECTABLE.test(m[1].replace(BOOLEAN_CALL, "")));
+}
+var SCRIPT_KEY = /^\s*(?:-\s+)?(?:run|script)\s*:/;
 var DANGEROUS_MODE = /danger-full-access|--yolo|--dangerously-skip-permissions|dangerously_skip|permission[_-]mode\s*:\s*['"]?(?:bypassPermissions|acceptEdits)|Bash\(\s*\*\s*\)|allowed_tools\s*:\s*['"]?\s*\*/i;
 var WILDCARD_ALLOWLIST = /(?:allowed_non_write_users|allow[_-]users|allowed_bots)\s*:\s*['"]?\*/i;
 var WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
@@ -36219,6 +36233,12 @@ var VECTORS = {
     title: "`pull_request` job hands secrets to the PR's code without an environment",
     severity: "medium",
     note: "`pull_request` withholds secrets from forks only. On a branch of the same repository the job receives them and runs the branch's code \u2014 install scripts, build, tests \u2014 so any collaborator, or a dependency their branch adds, can read and exfiltrate them. Move the secret-bearing steps to a job with an `environment:` whose protection rules require a reviewer, or to a trigger that does not run unreviewed code."
+  },
+  M: {
+    id: "M",
+    title: "Untrusted event data expanded inside a script",
+    severity: "high",
+    note: '`${{ }}` is replaced BEFORE the shell (or `github-script`) reads the script, so quotes around it protect nothing: a title or a branch name holding `$(\u2026)` runs in the job. Critical when an outsider can fire the trigger and the job has a write token or a secret (`issues`, `issue_comment`, `pull_request_target`, `workflow_run`); low on a fork\'s `pull_request`, which gets neither. Pass the value through `env:` and use `"$NAME"` (`process.env.NAME` in github-script).'
   }
 };
 function lines(content) {
@@ -36262,24 +36282,20 @@ function aiStepIds(ls) {
   flush(ls.length);
   return ids;
 }
-function promptValue(ls, start2) {
+function valueLines(ls, start2) {
   const key = ls[start2];
-  const indent = key.text.length - key.text.trimStart().length;
-  const parts2 = [key.text];
-  if (/[|>][-+]?\s*$/.test(key.text)) {
+  const indent = /^\s*(?:-\s+)*/.exec(key.text)[0].length;
+  const out2 = [key];
+  if (/[|>][-+\d]*\s*(?:#.*)?$/.test(key.text)) {
     for (let i2 = start2 + 1; i2 < ls.length; i2++) {
       const t = ls[i2].text;
-      if (t.trim() === "") {
-        parts2.push(t);
-        continue;
-      }
-      if (t.length - t.trimStart().length <= indent) break;
-      parts2.push(t);
+      if (t.trim() !== "" && t.length - t.trimStart().length <= indent) break;
+      out2.push(ls[i2]);
     }
   }
-  return parts2.join("\n");
+  return out2;
 }
-var VECTOR_CWE = { J: "CWE-829", K: "CWE-250", L: "CWE-668" };
+var VECTOR_CWE = { J: "CWE-829", K: "CWE-250", L: "CWE-668", M: "CWE-94" };
 function hit(rel2, line2, v, evidence) {
   return makeToolFinding({
     tool: "ultrasec",
@@ -36375,6 +36391,11 @@ function auditAgenticWorkflows(repo, prune, tree) {
       for (const l of permissionLines) if (/^\s*permissions\s*:\s*write-all\b/.test(l.text)) findings.push(hit(rel2, l.n, VECTORS.K, l.text));
     }
     scanPullRequestSecrets(rel2, ls, findings);
+    ls.forEach((l, i2) => {
+      if (!SCRIPT_KEY.test(l.text)) return;
+      const at2 = valueLines(ls, i2).find((v) => injectsIntoScript(v.text));
+      if (at2) findings.push(hit(rel2, at2.n, VECTORS.M, at2.text));
+    });
     if (!usesAi) continue;
     const envKeys = taintedEnvKeys(ls);
     const aiIds = aiStepIds(ls);
@@ -36385,7 +36406,7 @@ function auditAgenticWorkflows(repo, prune, tree) {
         if (m && aiIds.has(m[1])) findings.push(hit(rel2, l.n, VECTORS.G, l.text));
       }
       if (!PROMPT_KEY.test(l.text)) continue;
-      const block = promptValue(ls, ls.indexOf(l));
+      const block = valueLines(ls, ls.indexOf(l)).map((v) => v.text).join("\n");
       if (UNTRUSTED_CTX.test(block)) findings.push(hit(rel2, l.n, VECTORS.B, l.text));
       else if (/\bgh\s+(?:issue|pr|api)\b/.test(block)) findings.push(hit(rel2, l.n, VECTORS.C, l.text));
       else {
@@ -42929,17 +42950,17 @@ var guarddog = {
   // fetches the package to inspect what will actually be installed
   applicable: (repo) => ecosystems(repo).length ? null : "no npm/pypi/go manifest found",
   argv: (target) => [ecosystems(target)[0] ?? "npm", "verify", target, "--output-format", "json"],
-  report(raw, exit) {
+  report(raw, exit, repo) {
     const failed2 = exitProblem(exit);
     if (failed2) return { failed: failed2 };
     const base = jsonReport(raw, (v) => typeof v === "object" && v !== null);
     if (base.failed) return base;
     const broken = resultRows(JSON.parse(raw)).filter((r) => Object.keys(r.errors ?? {}).length);
-    const degraded = notAnalysed(
-      broken.length,
-      "package(s) GuardDog could not fully check",
-      broken[0] && `${broken[0].package}: ${Object.values(broken[0].errors)[0]}`
-    );
+    const [checked, ...others] = repo ? ecosystems(repo) : [];
+    const degraded = [
+      notAnalysed(broken.length, "package(s) GuardDog could not fully check", broken[0] && `${broken[0].package}: ${Object.values(broken[0].errors)[0]}`),
+      others.length ? `only ${checked} packages were checked, not ${others.join(", ")}` : void 0
+    ].filter(Boolean).join(" \xB7 ");
     return degraded ? { degraded } : {};
   },
   parse(raw) {
@@ -51032,12 +51053,19 @@ function decidedCards(fs2, ctx) {
   for (const c2 of cardsOf(decided)) L.push(...renderCard(c2, ctx));
   return L;
 }
+var NARROW_SCANNERS = /* @__PURE__ */ new Set(["guarddog", "trufflehog"]);
 function noneFound(d, kind, none, builtin) {
   const names = /* @__PURE__ */ new Set(["trivy", ...TOOLS2.filter((t) => t.category === kind && t.name !== "syft").map((t) => t.name)]);
   const st = (d.manifest.toolStatus ?? []).filter((s) => names.has(s.name));
-  if (st.some((s) => s.status === "ran" || s.status === "empty") || d.manifest.toolsRun.some((n) => names.has(n))) return `_${none}_`;
+  const completed = st.filter((s) => s.status === "ran" || s.status === "empty");
+  const unstated = d.manifest.toolsRun.filter((n) => names.has(n) && !st.some((s) => s.name === n));
   const failed2 = st.filter((s) => s.status === "failed").map((s) => s.name);
-  const why = failed2.length ? `${failed2.join(", ")} failed` : "none ran";
+  if ([...completed.map((s) => s.name), ...unstated].some((n) => !NARROW_SCANNERS.has(n))) {
+    const gaps = [...failed2.map((n) => `${n} failed`), ...completed.filter((s) => s.degraded).map((s) => `${s.name}: ${oneLine2(s.degraded, 200)}`)];
+    return `_${none}_${gaps.length ? ` **Partly checked:** ${gaps.join("; ")}.` : ""}`;
+  }
+  const only = completed.map((s) => s.name);
+  const why = [failed2.length ? `${failed2.join(", ")} failed` : "", only.length ? `only ${only.join(", ")} ran` : ""].filter(Boolean).join("; ") || "none ran";
   return `**Not checked** \u2014 no dedicated scanner completed (${why}).${builtin ? ` ${builtin}` : ""} An empty section here is not a clean result.`;
 }
 function secretsSection(ctx) {

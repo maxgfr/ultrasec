@@ -1892,9 +1892,10 @@ const HASH_COMMENT_LANGS: ReadonlySet<string> = new Set(["python", "ruby", "php"
  * INSIDE a literal, and a `// TODO: move to AES/GCM` must not be able to refute
  * the finding it is asking someone to fix.
  */
-function scanStatementLine(text: string, hash: boolean): { clean: string; net: number; commented: boolean } {
+function scanStatementLine(text: string, hash: boolean): { clean: string; net: number; commented: boolean; cut: boolean } {
   let clean = "";
   let commented = false;
+  let cut = false;
   let net = 0;
   let quote: string | null = null;
   for (let i = 0; i < text.length; i++) {
@@ -1917,7 +1918,10 @@ function scanStatementLine(text: string, hash: boolean): { clean: string; net: n
     // `//` is a comment everywhere it is not floor division; in Python cutting at
     // `a // b` only shortens the window, which can lose a refutation and never
     // invent one — the safe direction.
-    if (ch === "/" && text[i + 1] === "/") break;
+    if (ch === "/" && text[i + 1] === "/") {
+      cut = true;
+      break;
+    }
     if (ch === "/" && text[i + 1] === "*") {
       const end = text.indexOf("*/", i + 2);
       commented = true;
@@ -1925,12 +1929,15 @@ function scanStatementLine(text: string, hash: boolean): { clean: string; net: n
       i = end + 1;
       continue;
     }
-    if (hash && ch === "#" && text[i + 1] !== "[") break;
+    if (hash && ch === "#" && text[i + 1] !== "[") {
+      cut = true;
+      break;
+    }
     if (ch === "(") net++;
     else if (ch === ")") net--;
     clean += ch;
   }
-  return { clean, net, commented };
+  return { clean, net, commented, cut };
 }
 
 /**
@@ -1958,7 +1965,7 @@ interface Statement {
   /** For every `(` and `)` that pairs up inside the window, the index of its
    *  partner; -1 everywhere else, including a bracket the window never closes. */
   partner: Int32Array;
-  /** A block comment was cut out of the window: what it held is unknown. */
+  /** Text was cut out of the window as a comment and may not have been one. */
   commented?: boolean;
 }
 
@@ -2022,7 +2029,9 @@ function statementAt(lines: readonly string[], line: number, langId: string, max
     const cont = scanStatementLine(next, hash);
     clean += ` ${cont.clean}`;
     depth += cont.net;
-    commented ||= cont.commented;
+    // Each line is read as if no literal were open at its start. Inside a literal
+    // that spans lines, what looks like a comment is text: Ruby's `#{x}`, a URL.
+    commented ||= cont.commented || cont.cut;
   }
   return { ...analyzeStatement(clean), commented };
 }
@@ -2406,9 +2415,9 @@ function callSiteFor(st: Statement, callee: string, receiver?: string): CallSite
 const INTERPOLATED = /\$[{A-Za-z_]|#\{|\\\(/;
 
 /**
- * Is the interpreted value of this call constant? A block comment is cut from the
- * window before it is read, and one inside a multi-line literal could carry the
- * interpolation away with it, so a statement that had one proves nothing.
+ * Is the interpreted value of this call constant? Comments are cut from the
+ * window before it is read, and inside a multi-line literal that cut can carry
+ * the interpolation away with it, so a statement that had one proves nothing.
  */
 function isConstantCall(rule: Extract<SinkRefutation, { by: "constant" }>, lines: readonly string[], c: Call, langId: string): boolean {
   const st = statementAt(lines, c.line, langId, MAX_LITERAL_LINES);

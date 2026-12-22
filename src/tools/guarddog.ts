@@ -65,17 +65,20 @@ export const guarddog: ToolAdapter = {
   network: true, // fetches the package to inspect what will actually be installed
   applicable: (repo) => (ecosystems(repo).length ? null : "no npm/pypi/go manifest found"),
   argv: (target) => [ecosystems(target)[0] ?? "npm", "verify", target, "--output-format", "json"],
-  report(raw, exit) {
+  report(raw, exit, repo) {
     const failed = exitProblem(exit);
     if (failed) return { failed };
     const base = jsonReport(raw, (v) => typeof v === "object" && v !== null);
     if (base.failed) return base;
     const broken = resultRows(JSON.parse(raw)).filter((r) => Object.keys(r.errors ?? {}).length);
-    const degraded = notAnalysed(
-      broken.length,
-      "package(s) GuardDog could not fully check",
-      broken[0] && `${broken[0].package}: ${Object.values(broken[0].errors)[0]}`,
-    );
+    // One ecosystem per run: the others are a gap, not a clean result.
+    const [checked, ...others] = repo ? ecosystems(repo) : [];
+    const degraded = [
+      notAnalysed(broken.length, "package(s) GuardDog could not fully check", broken[0] && `${broken[0].package}: ${Object.values(broken[0].errors)[0]}`),
+      others.length ? `only ${checked} packages were checked, not ${others.join(", ")}` : undefined,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     return degraded ? { degraded } : {};
   },
   parse(raw): Finding[] {
