@@ -1,3 +1,4 @@
+import { redactSecrets } from "../redact.js";
 import { shortHash } from "../util.js";
 import { CATEGORIES, SEVERITIES, type Category, type Confidence, type Finding, type Severity } from "../types.js";
 
@@ -127,7 +128,10 @@ export function makeToolFinding(i: ToolFindingInput): Finding {
     title: i.title || i.ident,
     severity: i.severity,
     confidence: i.confidence ?? "medium",
-    message: i.message,
+    // A scanner quotes what it matched (semgrep metavariables, SARIF text), and
+    // what it matched can be the credential. A log line is masked where it is read,
+    // unless `logs --no-redact` asked for it raw.
+    message: i.category === "logs" ? i.message : redactSecrets(i.message),
     tool: i.tool,
     sources: [i.tool],
     status: "open",

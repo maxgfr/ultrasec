@@ -13,6 +13,7 @@ import { LOG_SINKS, cweUrl } from "../catalog.js";
 import { createFileFacts, type FileFacts } from "../facts.js";
 import { shortHash, byStr } from "../util.js";
 import { SEVERITIES, type Finding, type Severity } from "../types.js";
+import { redactSecrets } from "../redact.js";
 import { redact, truncateEvidence } from "./secrets.js";
 
 // Logging hygiene floods easily (every log line is a candidate line), so the
@@ -73,7 +74,7 @@ export function enumerateSensitiveLogCandidates(scan: RepoScan, opts: SensitiveL
 
       const raw = lines(file.rel)[sink.line - 1] ?? "";
       const nameHit = SENSITIVE_NAME_RE.test(raw);
-      const { redacted, hits: secretHits } = redact(raw);
+      const { redacted, hits: secretHits } = redact(raw, { source: true });
       if (!nameHit && secretHits.length === 0) continue; // benign log line — no finding
 
       const reasons: string[] = [];
@@ -89,7 +90,7 @@ export function enumerateSensitiveLogCandidates(scan: RepoScan, opts: SensitiveL
         confidence: "low",
         sink: { file: file.rel, line: sink.line, kind: "log", symbol: enclosingSymbol(file, sink.line) },
         message:
-          `Possible sensitive-data log write at ${file.rel}:${sink.line} (${reasons.join("; ")}): \`${truncateEvidence(redacted.trim())}\`. ` +
+          `Possible sensitive-data log write at ${file.rel}:${sink.line} (${reasons.join("; ")}): \`${truncateEvidence(redactSecrets(redacted.trim()))}\`. ` +
           `Verify this isn't a live credential/PII before it ships to a log sink — redact or drop the field. ` +
           `A CRLF-stripping logger or redaction middleware already in place downgrades this to a hardening note.`,
         tool: "ultrasec",

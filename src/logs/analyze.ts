@@ -6,7 +6,7 @@ import { shortHash } from "../util.js";
 import type { Finding, Severity } from "../types.js";
 import { detectFormat, parseLine, type LogFormat, type ParsedEvent } from "./detect.js";
 import { ATTACK_SIGNATURES, ESCALATION_FAMILIES, FAMILY_CWE, PROBE_PATH_RE, SCANNER_UAS, classifyAuthEvent, type AttackSignature } from "./patterns.js";
-import { PII_PATTERNS, SECRET_PATTERNS, redact, truncateEvidence } from "./secrets.js";
+import { PII_PATTERNS, redact, truncateEvidence } from "./secrets.js";
 
 // The streaming engine behind `ultrasec logs`. Reads each file with
 // createReadStream + readline (bounded memory — never reads a whole log into
@@ -468,7 +468,7 @@ function addScannerUaFinding(state: RunState, uaName: string, relPath: string, l
 
 // ── secret/PII leak findings ─────────────────────────────────────────────────
 
-const SECRET_KIND_SET = new Set(SECRET_PATTERNS.map((p) => p.kind)); // vs PII_PATTERNS — decides severity below
+const PII_KIND_SET = new Set(PII_PATTERNS.map((p) => p.kind)); // every other kind is a credential — decides severity below
 const EMAIL_PATTERN = PII_PATTERNS.find((p) => p.kind === "email")!.re;
 
 function addLeakFinding(state: RunState, kind: string, relPath: string, lineNo: number, evidence: string): void {
@@ -479,7 +479,7 @@ function addLeakFinding(state: RunState, kind: string, relPath: string, lineNo: 
   }
   state.secretCountByFile.set(relPath, cur + 1);
 
-  const severity: Severity = SECRET_KIND_SET.has(kind) ? "high" : "medium";
+  const severity: Severity = PII_KIND_SET.has(kind) ? "medium" : "high";
   const f = makeToolFinding({
     tool: "ultrasec",
     category: "logs",

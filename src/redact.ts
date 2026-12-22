@@ -122,8 +122,12 @@ const JWT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{5,}/g;
 // Provider token shapes that need no name in front of them — the log analyzer's
 // list, so a shape learned there is masked here too. Its private-key and
 // query-string entries are covered above by fuller rules.
-const PROVIDER_TOKENS = [JWT, ...SECRET_PATTERNS.filter((p) => ["aws-access-key", "slack-token", "google-api-key"].includes(p.kind)).map((p) => p.re)];
-const AUTH_HEADER = /(Authorization:\s*(?:Bearer|Basic)\s+)([^\s"'`]+)/gi;
+const PROVIDER_TOKENS = [
+  JWT,
+  ...SECRET_PATTERNS.filter((p) => ["aws-access-key", "slack-token", "google-api-key", "github-token", "stripe-key"].includes(p.kind)).map((p) => p.re),
+];
+// As a header, a JSON field (`"authorization": "Bearer …"`) or an assignment.
+const AUTH_HEADER = /(Authorization\\?["'`]?\s*[:=]\s*\\?["'`]?(?:Bearer|Basic|Token)\s+)([^\s"'`\\]+)/gi;
 
 // ── Bare runs: an opaque string with no name and no known shape ─────────────
 // Whether one is a secret depends on WHAT the text is, so the caller picks how

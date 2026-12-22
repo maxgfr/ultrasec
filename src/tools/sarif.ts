@@ -1,6 +1,7 @@
 import type { Category, Finding, Severity } from "../types.js";
 import { makeToolFinding, firstCwe, normalizeSeverity } from "./normalize.js";
 import { deriveSeverity } from "./cvss.js";
+import { redactCredentialLine } from "../redact.js";
 
 // A reusable SARIF 2.1.0 → Finding[] parser. SARIF is the OASIS-standard static-
 // analysis interchange format that bandit, gosec, cppcheck, hadolint, checkov,
@@ -69,7 +70,9 @@ export function parseSarif(raw: string, opts: SarifOptions): Finding[] {
 
       const cwe = cweFromTags(rule.properties?.tags) ?? cweFromTags(res.properties?.tags) ?? firstCwe(rule.properties?.cwe) ?? opts.defaultCwe;
 
-      const message: string = res.message?.text ?? rule.shortDescription?.text ?? rule.fullDescription?.text ?? ruleId;
+      const text: string = res.message?.text ?? rule.shortDescription?.text ?? rule.fullDescription?.text ?? ruleId;
+      // A secret scanner quotes its match, and the match is the secret.
+      const message = opts.category === "secret" ? redactCredentialLine(text) : text;
       const refs = [rule.helpUri, res.hostedViewerUri].filter((x): x is string => Boolean(x));
 
       out.push(
