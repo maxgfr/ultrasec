@@ -148,6 +148,42 @@ describe("agentic CI audit", () => {
     expect(l[0]!.severity).toBe("medium");
   });
 
+  // GitHub's own list of untrusted inputs, in the two places that execute text.
+  describe("M: event text expanded inside a script", () => {
+    const scripts = (...steps: string[]) => {
+      const dir = mkdtempSync(join(tmpdir(), "ultrasec-actions-"));
+      mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
+      writeFileSync(join(dir, ".github", "workflows", "w.yml"), ["on: [issues]", "permissions: {}", "jobs:", "  j:", "    steps:", ...steps, ""].join("\n"));
+      return auditAgenticWorkflows(dir)
+        .filter((f) => f.title.includes("vector M:"))
+        .map((f) => f.sink?.line);
+    };
+
+    it("flags a title, a body, a branch name or a commit message in run: and github-script", () => {
+      expect(scripts('      - run: echo "${{ github.event.issue.title }}"')).toEqual([6]);
+      expect(
+        scripts(
+          "      - name: x",
+          "        run: |",
+          "          set -e",
+          '          git checkout "${{ github.head_ref }}"',
+          "          echo ${{ github.event.issue.body }}",
+        ),
+      ).toEqual([9]);
+      expect(scripts("      - run: echo ${{ format('{0}', github.event.head_commit.message) }}")).toEqual([6]);
+      expect(
+        scripts("      - uses: actions/github-script@v7", "        with:", "          script: |", "            const b = `${{ github.event.comment.body }}`"),
+      ).toEqual([9]);
+    });
+
+    it("leaves the fix, and values that cannot carry code, alone", () => {
+      expect(scripts("      - run: |", '          echo "$TITLE"', "        env:", "          TITLE: ${{ github.event.issue.title }}")).toEqual([]);
+      expect(scripts("      - run: echo ${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }}")).toEqual([]);
+      expect(scripts("      - run: echo ${{ contains(github.event.comment.body, '/deploy') }}")).toEqual([]);
+      expect(scripts("      - if: github.event.issue.title != ''", "        run: echo ok")).toEqual([]);
+    });
+  });
+
   it("reports nothing on a repo with no workflows", () => {
     expect(auditAgenticWorkflows(join(import.meta.dirname, "fixtures", "vuln-express"))).toEqual([]);
   });
