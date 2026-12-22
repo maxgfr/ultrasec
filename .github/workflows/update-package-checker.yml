@@ -51,9 +51,12 @@ env:
 
 jobs:
   update-package-checker:
+    # This job pushes HEAD to main: dispatched from another branch, it would
+    # publish that branch's commits along with the pin.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           # Full history: the push step rebases onto origin/main before pushing,
           # which a shallow clone cannot do (engine-repin.yml does the same).
@@ -84,7 +87,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         if: steps.decide.outputs.proceed == 'true'
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         if: steps.decide.outputs.proceed == 'true'
         with:
           node-version: 24
