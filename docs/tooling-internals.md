@@ -4,7 +4,6 @@ Implementation detail behind the scanner belt: how the package-checker is vendor
 refreshed, how `tools --upgrade` infers a binary's origin, how Docker mode is wired, the
 roadmap adapters, and how to add a new one.
 
-This maintainer reference is shipped with the skill so its internal links remain self-contained.
 The auditor-facing material — what each scanner covers, how findings are correlated and ranked,
 and how to triage what they produce — lives in `skills/ultrasec/references/tools.md` and
 `skills/ultrasec/references/supply-chain.md`.

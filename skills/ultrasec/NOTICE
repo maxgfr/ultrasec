@@ -4,9 +4,8 @@ ultrasec includes material adapted from third-party works.
 Cloudflare security-audit skill
 https://github.com/cloudflare/security-audit-skill
 
-Adapted into references/ (the domain references, parts of attack-classes.md,
-supply-chain.md, hunting-heuristics.md, severity-and-discipline.md and
-deep-audit-playbook.md) and into the `investigate --lens` domain lenses.
+Adapted into references/ (parts of hunting.md, supply-chain.md and
+adjudication.md) and into the `investigate --lens` domain lenses.
 
 MIT License
 
