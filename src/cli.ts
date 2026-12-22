@@ -5,11 +5,13 @@ import { VERSION } from "./types.js";
 import { parseArgs, flagBool, flagStr, numFlag, println, eprintln, type ParsedArgs } from "./util.js";
 import { releaseQuiet, setQuiet, teeOutput } from "./util.js";
 import { extname } from "node:path";
+import { redactSecrets } from "./redact.js";
 import { appendJournal, writeReport, UnknownReportFormat, REPORT_FORMATS, type Transcript } from "./transcript.js";
 import { COMMAND_HANDLERS, type CommandHandler } from "./commands/registry.js";
 import { runStdioServer } from "./mcp/stdio.js";
 import { startHttpServer } from "./mcp/http.js";
-import { commandHelp, unknownFlags } from "./help.js";
+import { commandHelp, unknownFlags, unsupportedFlags } from "./help.js";
+import { runEntries } from "./runlayout.js";
 
 export const HELP = `ultrasec ${VERSION} — cross-file security audit (taint + AI + tool orchestration)
 
@@ -34,24 +36,30 @@ COMMANDS
              Re-running on the same --out merges (verdicts survive); --fresh
              starts over. --full: exhaustive annexes. --strict: exit 1 on a
              DRAFT. Flags: --repo · --out · --html · --md · --full ·
-             --keep-work · --powered <cli> · --cross-check <cli> · --council ·
-             --stages · --fresh · --strict · --json · scan flags.
+             --keep-work · --powered <cli> · --agent <cli> · --cross-check <cli> ·
+             --council · --stages · --fresh · --strict · --json · scan flags.
   map        Cheap attack-surface recon: where untrusted input enters + what sinks
              exist, with suggested scoped targets. No taint BFS, no tools, no
              network — fast on huge repos. Writes MAP.md + attack-surface.json only
              when --out is given (else MAP.md goes to stdout). Flags: --repo ·
-             --out · --scope/--include/--exclude/--max-files/--gitignore · --json.
+             --out · --offline · --scope/--include/--exclude/--max-files/--gitignore · --json.
   context    Project-context primer: emit a deterministic scaffold (frameworks,
              entry points, auth middleware, sanitizers) + a brief; you author
              CONTEXT.md, which is injected into every dossier + every stage worklist.
-             Highest-leverage first step. Flags: --repo · --out ·
+             Highest-leverage first step. Flags: --repo · --out · --offline ·
              --scope/--include/--exclude/--max-files/--gitignore · --json.
   scan       Scan a repo: detect stack, run available tools (correlated across
              scanners), build the link-graph, enumerate candidate taint paths,
              rank by EPSS/KEV/CVSS risk, write the audit dossier.
-             Flags: --tools auto|none|a,b · --docker · --no-enrich/--offline ·
+             Refused (exit 2) when --out holds files ultrasec did not write and
+             would replace.
+             Flags: --repo · --out · --tools auto|none|a,b · --no-tools ·
+             --require-tools a,b (exit 1 unless each completes) ·
+             --tool-concurrency n (default 4) · --docker · --no-enrich ·
+             --offline (no network at all: scanners that need it are skipped) ·
+             --include-tests · --include-vendored ·
              --sinks (orphan-sink recall) · --log-hygiene (opt-in CWE-117/CWE-532
-             logging-hygiene checks) · --blame (git-blame/CODEOWNERS provenance) ·
+             logging-hygiene checks) · --blame/--provenance (git blame + CODEOWNERS) ·
              --strict-scope (drop candidates whose source is in a DIFFERENT
              function of the same file) · --no-env-sources (drop env-rooted flows) ·
              --scope/--include/--exclude/--max-files/--gitignore (focus) ·
@@ -87,7 +95,7 @@ COMMANDS
              --json.
   graph      Show the links into/out of a file or symbol. Reads <run>/.work/graph.json
              with --run, else live-scans --repo. Flags: <file|symbol> · --depth n
-             (default 1) · --run · --repo · --json.
+             (default 1) · --run · --repo · --offline · --json.
   paths      List candidate cross-file source→sink chains.
              --surface narrows to one half of the report: 'code' (this repo's
              own source), 'supply' (secrets + CI/IaC), 'deps' (advisories) or
@@ -112,7 +120,7 @@ COMMANDS
              it is ignored (kept open for verify). --surface narrows the emitted
              worklist (code | supply | deps | code+supply | all); --apply never takes it, since
              a verdict file names its own ids.
-             Flags: --run · --apply · --surface <s> · --json.
+             Flags: --run · --apply · --strict · --surface <s> · --json.
   verify     Emit / apply the adversarial finding↔evidence worklist. --shards n
              --shard i splits the emit across fan-out workers, writing
              VERIFY.todo.<i>.json (the .md brief always covers the FULL worklist).
@@ -137,7 +145,7 @@ COMMANDS
              release — one per boundary taint never sees.
              Unenforced
              assumptions from 'assumptions' are folded into the region prompts.
-             Flags: --run · --repo · --apply · --lens ·
+             Flags: --run · --repo · --apply · --strict · --lens · --offline ·
              --scope/--include/--exclude/--max-files/--gitignore · --json.
   revalidate Git-history false-positive cut: emit compact git facts (does the
              cited line still exist? when did it last change?) for confirmed /
@@ -146,7 +154,7 @@ COMMANDS
              high-sev false-positive → needs-human), and fails closed if every
              fragment is stale. --surface (default code+supply) narrows the
              emitted worklist; --surface all restores the advisories.
-             Flags: --run · --repo · --apply · --surface <s> · --json.
+             Flags: --run · --repo · --apply · --strict · --surface <s> · --json.
   assumptions
              Build the assumption map BEFORE hunting: per unit, what it
              guarantees (cited) and what it depends on that nothing enforces.
@@ -227,8 +235,9 @@ COMMANDS
              older run's top-level JOURNAL.md); --all wipes the
              whole run dir (refused if it holds other files), --keep-output keeps everything. With --docker also
              removes the scanner images + toolbox image + trivy cache volume
-             (--dry-run to preview). A folder with no ultrasec
-             artifact is refused (exit 2); a file ultrasec did not write is kept.
+             (--dry-run to preview). Decided by content, not by name: a folder
+             where nothing proves an ultrasec run is refused (exit 2), and a
+             file ultrasec did not write is kept.
              Flags: --run · --all · --keep-output · --docker · --dry-run · --json.
   run        Orchestrate the AI stages (context → assumptions → triage → guards →
              throttle → investigate → verify → revalidate → variants → narrative →
@@ -239,8 +248,9 @@ COMMANDS
              revalidate disagreement to needs-human. --stages selects a subset of the
              stage names above — 'check'/'render' are unconditional post-steps
              and are NOT valid --stages tokens. Worklists are JSON only (--md
-             adds the human .md twins). Flags: --repo · --out · --powered ·
-             --agent <tpl> · --cross-check <tpl> · --stages · --no-scan ·
+             adds the human .md twins). Flags: --repo · --out · --html · --full ·
+             --powered ·
+             --agent <tpl> · --cross-check <tpl> · --stages · --no-scan · --offline ·
              --scope/--include/--exclude/--max-files/--gitignore · --json.
   council    A second opinion from OTHER model families, through their own
              agent CLIs. Reviewers are data: built-in presets for common agent
@@ -300,6 +310,9 @@ COMMANDS
              'scan'. Flags: --json · --write (ROUTE.md) · --out <dir>.
 
 GLOBAL
+  --offline      audit, scan, run, map, context, graph, investigate, import: attempt
+                 no network at all. The tree-sitter grammars are not downloaded
+                 (the regex extractor takes over, and says so).
   --require-tools <a,b>  scan: require these scanners to execute successfully.
                         On a full scan it adds the obligation to --tools auto
                         (every installed scanner still runs); on a scoped or
@@ -307,8 +320,8 @@ GLOBAL
                         Skipped/failed/missing outcome exits 1; artifacts are kept.
   --help, -h     Show this help, or one command's: ultrasec <command> --help.
   --version, -v  Print the version.
-  --json         Machine-readable output (every command above except render, dossier
-                 and mcp). An emitting stage prints {todo, items, counts}, not the
+  --json         Machine-readable output (every command above except render, dossier,
+                 orchestrate and mcp). An emitting stage prints {todo, items, counts}, not the
                  worklist it just wrote.
   --quiet        Hold stderr (progress, notes) back; it is printed only if the
                  command fails. stdout is unchanged.
@@ -329,7 +342,8 @@ EXIT CODES
                   / rows refused under --strict / required scanner incomplete
   2  usage or runtime error (bad flag value, unreadable run, unresolvable git ref)
 
-\`ultrasec <command> --help\` prints that command only. A flag no command knows exits 2.
+\`ultrasec <command> --help\` prints that command only. A flag the command does not take
+exits 2 before anything is read, written or deleted.
 Full reference incl. artifacts written per command: skills/ultrasec/references/commands.md.
 `;
 
@@ -428,8 +442,8 @@ async function runMcp(args: ParsedArgs): Promise<number> {
 
 // Commands that walk the repo and extract symbols. Only these pay for the
 // grammar warm-up: `check`/`render`/`triage`/… re-read an existing dossier and
-// must never trigger a 22 MB download to do it.
-const SCANNING_COMMANDS = new Set(["audit", "scan", "run", "graph", "map", "context", "investigate", "logs"]);
+// must never trigger a 22 MB download to do it. `logs` reads log lines, not code.
+const SCANNING_COMMANDS = new Set(["audit", "scan", "run", "graph", "map", "context", "investigate"]);
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -449,6 +463,11 @@ async function main(): Promise<void> {
     eprintln(`ultrasec: unknown flag(s): ${unknown.map((f) => `--${f}`).join(", ")}. Nothing was run — see \`ultrasec ${args._[0] ?? "<command>"} --help\`.`);
     process.exit(2);
   }
+  const unsupported = unsupportedFlags(HELP, args._[0] ?? "", args.flags);
+  if (unsupported) {
+    eprintln(`ultrasec: ${unsupported}`);
+    process.exit(2);
+  }
 
   // Load the tree-sitter grammars ONCE, up front — the only async step; the scan
   // pipeline stays synchronous and parses against the warmed grammars. Without
@@ -457,7 +476,8 @@ async function main(): Promise<void> {
   // of 66, and zero of the 9 critical cross-file command-injection candidates.
   // First use on a fresh machine pulls the wasm into the shared cache; offline ⇒
   // regex fallback, and warmGrammars says so rather than degrading in silence.
-  if (SCANNING_COMMANDS.has(args._[0] ?? "")) await warmGrammars({ label: "ultrasec" });
+  // `--offline` reads the grammars already there and never asks the network.
+  if (SCANNING_COMMANDS.has(args._[0] ?? "")) await warmGrammars({ label: "ultrasec", pull: !flagBool(args, "offline") });
 
   // `--quiet` holds stderr back for every command (scan also mutes its own
   // progress stream with it); a failing command still prints what it held.
@@ -493,6 +513,11 @@ function leavesOnlyDeliverables(args: ParsedArgs): boolean {
   return cmd === "clean" || (cmd === "audit" && !flagBool(args, "keep-work"));
 }
 
+/** The command line as it may be archived: `--agent "<cli> --api-key …"` keeps its key out of the journal. */
+export function shownCommand(argv: string[]): string {
+  return redactSecrets(`ultrasec ${argv.join(" ")}`).replace(/(--[\w-]*(?:token|secret|password|passwd|api[_-]?key)[ =])(?!-)\S+/gi, "$1…");
+}
+
 /**
  * Run a command, archiving its output when asked.
  *
@@ -522,7 +547,7 @@ async function withArchiving(args: ParsedArgs, argv: string[], execute: () => Pr
   }
 
   const { result, stdout, stderr } = await teeOutput(execute);
-  const transcript: Transcript = { command: `ultrasec ${argv.join(" ")}`, stdout, stderr, code: result, at: new Date().toISOString() };
+  const transcript: Transcript = { command: shownCommand(argv), stdout, stderr, code: result, at: new Date().toISOString() };
 
   if (reportPath) {
     try {
@@ -532,10 +557,12 @@ async function withArchiving(args: ParsedArgs, argv: string[], execute: () => Pr
       return 2;
     }
   }
-  // Best-effort: the journal records the audit, it never gates it.
+  // Best-effort: the journal records the audit, it never gates it. Only in a
+  // folder that IS a run: a refused command, or a mistyped `--run`, used to
+  // leave a `.work/` in whatever folder it named.
   if (journal && runDir) {
     try {
-      appendJournal(runDir, transcript);
+      if (runEntries(runDir).isRun) appendJournal(runDir, transcript);
     } catch {
       /* an unwritable run dir already surfaced through the command itself */
     }

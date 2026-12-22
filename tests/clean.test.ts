@@ -16,6 +16,18 @@ import { ADAPTERS } from "../src/tools/index.js";
 const DELIVERABLES = ["REPORT.md", "REPORT.html", "findings.json", "manifest.json", "CONTEXT.md", "NARRATIVE.json"];
 const INTERMEDIATES = ["DOSSIER.md", "VERIFY.todo.json", "VERIFY.md", "CONTEXT.scaffold.json", "graph.json", ".work", "SUMMARY.md", "index.html"];
 
+// `clean` decides by content, so the artifacts a project could also have by name
+// carry what every released version wrote in them.
+const CONTENT: Record<string, string> = {
+  "manifest.json": JSON.stringify({ version: "1.143.0", schemaVersion: 9, repo: "/r", languages: [], toolsRun: [], counts: {} }),
+  "graph.json": JSON.stringify({ files: [], edges: [], symbolDefs: {} }),
+  "DOSSIER.md": "# ultrasec audit dossier\n",
+  "MAP.md": "# ultrasec attack-surface map\n",
+  "SUMMARY.md": "# Security audit — summary\n\nultrasec\n",
+  "index.html": "<!doctype html><title>ultrasec — security audit</title>",
+};
+const content = (f: string): string => CONTENT[f] ?? (f.endsWith(".json") ? "{}" : "x");
+
 // A fully-rendered run: deliverables + intermediate scan artifacts + the `.work/` state dir.
 function makeRun(files: string[] = [...DELIVERABLES, ...INTERMEDIATES]): string {
   const dir = mkdtempSync(join(tmpdir(), "ultrasec-clean-"));
@@ -24,8 +36,8 @@ function makeRun(files: string[] = [...DELIVERABLES, ...INTERMEDIATES]): string 
   for (const f of files) {
     if (f === ".work") {
       mkdirSync(join(run, ".work", "cache"), { recursive: true });
-      writeFileSync(join(run, ".work", "graph.json"), "{}");
-    } else writeFileSync(join(run, f), f.endsWith(".json") ? "{}" : "x");
+      writeFileSync(join(run, ".work", "graph.json"), content("graph.json"));
+    } else writeFileSync(join(run, f), content(f));
   }
   return run;
 }
@@ -74,7 +86,8 @@ describe("clean — removes only what ultrasec wrote", () => {
   function sourceTree(extra: string[] = []): string {
     const dir = mkdtempSync(join(tmpdir(), "ultrasec-clean-src-"));
     for (const d of [".git", "src", "cache"]) mkdirSync(join(dir, d));
-    for (const f of ["package.json", "manifest.json", "index.html", "README.md", "src/a.ts", ...extra]) writeFileSync(join(dir, f), "{}");
+    for (const f of ["package.json", "manifest.json", "index.html", "README.md", "src/a.ts"]) writeFileSync(join(dir, f), "{}");
+    for (const f of extra) writeFileSync(join(dir, f), content(f));
     return dir;
   }
   const TREE = [".git", "src/a.ts", "cache", "package.json", "manifest.json", "index.html", "README.md"];

@@ -5,6 +5,7 @@ import { scanRepo } from "../scan.js";
 import { buildAttackSurface } from "../map.js";
 import { buildContextScaffold, renderContextScaffoldMd, CONTEXT_OUTLINE } from "../context.js";
 import { wantsMdTwin } from "../stage.js";
+import { overwriteProblem } from "../runlayout.js";
 
 // `ultrasec context --repo <dir> [--out .ultrasec] [--scope <glob>] [--json]`
 // The project-context primer: emit a deterministic scaffold (CONTEXT.scaffold.json)
@@ -17,6 +18,12 @@ export function runContext(args: ParsedArgs): number {
 
   if (!isScannableDir(repo)) {
     eprintln(`ultrasec context: --repo '${repo}' is not a directory.`);
+    return 2;
+  }
+
+  const outProblem = overwriteProblem(out, ["CONTEXT.scaffold.json"]);
+  if (outProblem) {
+    eprintln(`ultrasec context: ${outProblem}`);
     return 2;
   }
 

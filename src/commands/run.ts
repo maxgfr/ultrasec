@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { flagStr, flagBool, listFlag, numFlag, println, eprintln, type ParsedArgs, listCapped } from "../util.js";
+import { flagStr, flagBool, listFlag, numFlag, println, eprintln, repoProblem, type ParsedArgs, listCapped } from "../util.js";
 import { wantsMdTwin } from "../stage.js";
 import { outDirProblem } from "../runlayout.js";
 import { CliAgentRunner, poweredNotice, resolveTemplate } from "../powered/agent.js";
@@ -21,7 +21,7 @@ export function runRun(args: ParsedArgs): number {
   const powered = flagBool(args, "powered");
   const noScan = flagBool(args, "no-scan");
 
-  const outProblem = noScan ? undefined : outDirProblem(repo, run);
+  const outProblem = repoProblem(repo) ?? (noScan ? undefined : outDirProblem(repo, run));
   if (outProblem) {
     eprintln(`ultrasec run: ${outProblem}`);
     return 2;

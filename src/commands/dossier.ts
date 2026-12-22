@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { flagBool, flagStr, println, eprintln, type ParsedArgs } from "../util.js";
+import { flagBool, flagStr, println, eprintln, type ParsedArgs, repoProblem } from "../util.js";
 import { loadDossier } from "../store.js";
 import { renderFamilyDossier, renderFindingDossier } from "../dossier.js";
 import { compactContextDoc, loadContextDoc } from "../context.js";
@@ -47,6 +47,11 @@ export function runDossier(args: ParsedArgs): number {
   }
 
   const repo = flagStr(args, "repo") ?? d.manifest.repo;
+  const problem = repoProblem(repo);
+  if (problem) {
+    eprintln(`ultrasec dossier: ${problem}`);
+    return 2;
+  }
   // Serial adjudication is the normal way this command is used — dozens of
   // invocations in a row — and reprinting the whole trust model each time buries
   // the path and the code being scrolled for. `--no-context` drops it outright;

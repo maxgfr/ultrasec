@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { flagStr, flagBool, println, eprintln, type ParsedArgs } from "../util.js";
+import { flagStr, flagBool, println, eprintln, type ParsedArgs, repoProblem } from "../util.js";
 import { loadDossier } from "../store.js";
 import { check } from "../check.js";
 import { SEVERITIES, type Severity } from "../types.js";
@@ -28,6 +28,14 @@ export function runCheck(args: ParsedArgs): number {
     dossier = loadDossier(run);
   } catch (e) {
     eprintln(`ultrasec check: ${(e as Error).message}`);
+    return 2;
+  }
+
+  // With no tree to resolve citations against, "nothing dangles" would be true
+  // of an empty run and mean nothing.
+  const problem = repoProblem(repo ?? dossier.manifest.repo);
+  if (problem) {
+    eprintln(`ultrasec check: ${problem}`);
     return 2;
   }
 

@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { flagStr, flagBool, listFlag, numFlag, println, eprintln, isScannableDir, type ParsedArgs } from "../util.js";
 import { scanRepo } from "../scan.js";
 import { buildAttackSurface, renderMapMd } from "../map.js";
+import { overwriteProblem } from "../runlayout.js";
 
 // `ultrasec map --repo <dir> [--scope ...] [--out <run>] [--json]`
 // The cheap attack-surface recon command — scan + catalog detection, NO taint BFS
@@ -15,6 +16,12 @@ export async function runMap(args: ParsedArgs): Promise<number> {
 
   if (!isScannableDir(repo)) {
     eprintln(`ultrasec map: --repo '${repo}' is not a directory.`);
+    return 2;
+  }
+
+  const outProblem = out ? overwriteProblem(resolve(out), ["MAP.md", "attack-surface.json"]) : undefined;
+  if (outProblem) {
+    eprintln(`ultrasec map: ${outProblem}`);
     return 2;
   }
 

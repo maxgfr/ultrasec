@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { flagStr, flagBool, println, eprintln, type ParsedArgs } from "../util.js";
 import { ADAPTERS } from "../tools/index.js";
@@ -7,7 +7,7 @@ import { KEPT_FILES, LEGACY_DELIVERABLES, runEntries } from "../runlayout.js";
 
 // `ultrasec clean` — tidy up everything ultrasec creates, easily, from the
 // script: the intermediate scan artifacts, and (with --docker) the scanner images
-// it pulls, the toolbox image, and the trivy cache volume. So nothing lingers when
+// it pulls, the toolbox image, and its trivy cache volume. So nothing lingers when
 // you're done. By DEFAULT the deliverables are PRESERVED — the report, the
 // dossier it was rendered from and the two authored documents (see
 // `KEPT_FILES`) — and everything else goes: `.work/`, the worklists, DOSSIER.md,
@@ -16,7 +16,9 @@ import { KEPT_FILES, LEGACY_DELIVERABLES, runEntries } from "../runlayout.js";
 // --keep-output keeps everything; --dry-run shows what would go.
 
 const TOOLBOX_IMAGE = "ultrasec-toolbox";
-const VOLUME_NAME_FILTER = "trivy-cache"; // substring match: ultrasec_trivy-cache, ultrasec-trivy-cache…
+// What docker-compose.yml creates: `<project>_trivy-cache`, the project being the
+// checkout's folder. A bare `trivy-cache` or `acme_trivy-cache` is somebody else's.
+const OUR_VOLUME = /^ultrasec[\w.-]*[_-]trivy-cache$/;
 
 // What a finished run keeps. findings.json + manifest.json are what `render`
 // re-renders from (the graph is not needed for that), CONTEXT.md and
@@ -50,8 +52,13 @@ export function cleanRunDir(run: string, dry = false): CleanResult {
   }
   for (const entry of foreign) kept.push(`${DELIVERABLES.has(entry) ? "deliverable " : "not ultrasec's"}  ${join(run, entry)}`);
   // A run that was never scanned or rendered has nothing worth keeping — prune the dir.
-  if (!kept.length && !dry) rmSync(run, { recursive: true, force: true });
+  if (!kept.length && !dry) removeEmptied(run);
   return { removed, kept };
+}
+
+/** Remove a folder just emptied. Never recursive: a file that appeared meanwhile stays, and so does a symlink. */
+function removeEmptied(run: string): void {
+  if (!lstatSync(run).isSymbolicLink() && !readdirSync(run).length) rmdirSync(run);
 }
 
 /** The Docker artifacts ultrasec is responsible for (pinned scanner images + toolbox). */
@@ -109,7 +116,10 @@ export function runClean(args: ParsedArgs): number {
       return 2;
     }
     if (all) {
-      if (!dry) rmSync(run, { recursive: true, force: true });
+      if (!dry) {
+        for (const entry of entries.ours) rmSync(join(run, entry), { recursive: true, force: true });
+        removeEmptied(run);
+      }
       removed.push(`output  ${run}`);
     } else {
       const r = cleanRunDir(run, dry);
@@ -126,17 +136,17 @@ export function runClean(args: ParsedArgs): number {
       for (const img of dockerImages()) {
         const present = docker(["images", "-q", img]);
         if (present.ok && present.out.trim()) {
-          if (!dry) docker(["image", "rm", "-f", img]);
-          removed.push(`image   ${img}`);
+          if (dry || docker(["image", "rm", "-f", img]).ok) removed.push(`image   ${img}`);
+          else kept.push(`image   ${img} (docker could not remove it)`);
         }
       }
-      const vols = docker(["volume", "ls", "-q", "-f", `name=${VOLUME_NAME_FILTER}`]);
+      const vols = docker(["volume", "ls", "-q", "-f", "name=trivy-cache"]);
       for (const v of vols.out
         .split("\n")
         .map((s) => s.trim())
-        .filter(Boolean)) {
-        if (!dry) docker(["volume", "rm", v]);
-        removed.push(`volume  ${v}`);
+        .filter((v) => OUR_VOLUME.test(v))) {
+        if (dry || docker(["volume", "rm", v]).ok) removed.push(`volume  ${v}`);
+        else kept.push(`volume  ${v} (docker could not remove it)`);
       }
     }
   }

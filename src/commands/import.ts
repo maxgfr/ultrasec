@@ -1,6 +1,6 @@
 import { resolve, join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
-import { flagStr, flagBool, println, eprintln, byStr, type ParsedArgs } from "../util.js";
+import { flagStr, flagBool, println, eprintln, byStr, repoProblem, type ParsedArgs } from "../util.js";
 import { importDeepsec } from "../tools/deepsec.js";
 import { correlate } from "../tools/correlate.js";
 import { enrichFindings } from "../tools/scoring.js";
@@ -9,6 +9,7 @@ import { buildGraph } from "../graph.js";
 import { writeDossier, loadDossier, countBySeverity, preserveAdjudication, type Dossier } from "../store.js";
 import { VERSION, SCHEMA_VERSION, type Finding, type Manifest } from "../types.js";
 import { loadContextDoc } from "../context.js";
+import { outDirProblem } from "../runlayout.js";
 
 // `ultrasec import <findings.json> --run <dir> [--format deepsec-json]
 //   [--no-enrich/--offline] [--blame] [--json]`
@@ -30,6 +31,13 @@ export async function runImport(args: ParsedArgs): Promise<number> {
   const format = flagStr(args, "format") ?? "deepsec-json";
   if (format !== "deepsec-json") {
     eprintln(`ultrasec import: unknown --format '${format}' (supported: deepsec-json).`);
+    return 2;
+  }
+
+  const repoFlag = resolve(flagStr(args, "repo") ?? ".");
+  const problem = repoProblem(repoFlag) ?? outDirProblem(repoFlag, run);
+  if (problem) {
+    eprintln(`ultrasec import: ${problem}`);
     return 2;
   }
 
@@ -64,7 +72,7 @@ export async function runImport(args: ParsedArgs): Promise<number> {
   // the run — corroboration (same category + cwe|title + file:line) unions sources[].
   const correlated = correlate([...prevFindings, ...imported]);
 
-  const repo = prev?.manifest.repo ?? resolve(flagStr(args, "repo") ?? ".");
+  const repo = prev?.manifest.repo ?? repoFlag;
   const enrichOn = !(flagBool(args, "no-enrich") || flagBool(args, "offline"));
   const { findings: enriched, note: riskNote } = await enrichFindings(correlated, { enabled: enrichOn, context: loadContextDoc(run) });
 

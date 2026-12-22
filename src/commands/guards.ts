@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { flagStr, flagBool, println, eprintln, type ParsedArgs, linesCapped, listCapped } from "../util.js";
+import { flagStr, flagBool, println, eprintln, type ParsedArgs, linesCapped, listCapped, repoProblem } from "../util.js";
 import { loadDossier, writeDossier } from "../store.js";
 import { scanRepo } from "../scan.js";
 import {
@@ -69,6 +69,11 @@ export function runGuards(args: ParsedArgs): number {
     return 2;
   }
   const repo = resolve(flagStr(args, "repo") ?? dossier.manifest.repo);
+  const problem = repoProblem(repo);
+  if (problem) {
+    eprintln(`ultrasec guards: ${problem}`);
+    return 2;
+  }
   // The project's own guard helpers: declared once in CONTEXT.md (`Auth markers:`
   // / `Throttle markers:`) so every run inherits them, or ad hoc with --marker.
   const markers = [...new Set([...contextMarkers(loadContextDoc(run), lens), ...markerFlags(args)])];

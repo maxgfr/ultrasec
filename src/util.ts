@@ -196,6 +196,13 @@ export function isScannableDir(path: string): boolean {
   }
 }
 
+/** The message of a command given a `--repo` it cannot read, or undefined. */
+export function repoProblem(repo: string): string | undefined {
+  return isScannableDir(repo)
+    ? undefined
+    : `the audited repository '${repo}' is not a directory — nothing can be read there, and that must not pass for a clean audit. Pass its path with --repo.`;
+}
+
 /**
  * This engine's own absolute path — the bundle in a release (`scripts/ultrasec.mjs`),
  * this module under test — for the command lines the engine prints or hands to

@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { flagStr, flagBool, println, eprintln, type ParsedArgs } from "../util.js";
+import { flagStr, flagBool, println, eprintln, type ParsedArgs, repoProblem } from "../util.js";
 import { scanRepo } from "../scan.js";
 import { buildGraph, type Graph } from "../graph.js";
 import { loadDossier } from "../store.js";
@@ -30,7 +30,13 @@ export function runGraph(args: ParsedArgs): number {
       return 2;
     }
   } else {
-    graph = buildGraph(scanRepo(flagStr(args, "repo") ?? "."));
+    const repo = flagStr(args, "repo") ?? ".";
+    const problem = repoProblem(repo);
+    if (problem) {
+      eprintln(`ultrasec graph: ${problem}`);
+      return 2;
+    }
+    graph = buildGraph(scanRepo(repo));
   }
 
   // Resolve a symbol name to its defining file if the target isn't a file node.

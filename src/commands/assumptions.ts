@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { flagStr, flagBool, listFlag, numFlag, println, eprintln, type ParsedArgs } from "../util.js";
+import { flagStr, flagBool, listFlag, numFlag, println, eprintln, type ParsedArgs, repoProblem } from "../util.js";
 import { loadDossier } from "../store.js";
 import { emitWorklist, readApply, stageFiles, wantsMdTwin, worklistNote } from "../stage.js";
 import { surfaceDropped } from "../apply-parse.js";
@@ -25,6 +25,11 @@ export function runAssumptions(args: ParsedArgs): number {
     return 2;
   }
   const repo = resolve(flagStr(args, "repo") ?? dossier.manifest.repo);
+  const problem = repoProblem(repo);
+  if (problem) {
+    eprintln(`ultrasec assumptions: ${problem}`);
+    return 2;
+  }
 
   const applyPath = flagStr(args, "apply");
   if (applyPath) {

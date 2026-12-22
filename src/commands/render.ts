@@ -6,6 +6,7 @@ import { check } from "../check.js";
 import { unadjudicatedCode } from "../surface.js";
 import { deliverReport, runNarrative } from "../render/deliver.js";
 import { statusLine } from "../render/audit-report.js";
+import { overwriteProblem } from "../runlayout.js";
 import type { Narrative } from "../types.js";
 
 // `ultrasec render --run <dir> [--html] [--md] [--full] [--narrative <file>] [--strict] [--draft] [--legacy]`
@@ -64,6 +65,12 @@ export function runRender(args: ParsedArgs): number {
     return 2;
   }
   const narrative: Narrative | undefined = nr.narrative;
+
+  const problem = legacy ? overwriteProblem(run, ["SUMMARY.md", "index.html"]) : undefined;
+  if (problem) {
+    eprintln(`ultrasec render: ${problem}`);
+    return 2;
+  }
 
   const out = deliverReport(run, dossier, {
     html: flagBool(args, "html"),

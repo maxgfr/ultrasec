@@ -7,6 +7,8 @@ import type { PeerCertificate, TLSSocket } from "node:tls";
 import { lookup } from "node:dns/promises";
 import { flagBool, flagStr, numFlag, println, eprintln, shortHash, type ParsedArgs } from "../util.js";
 import type { Severity } from "../types.js";
+import { overwriteProblem } from "../runlayout.js";
+import { redactSecrets } from "../redact.js";
 
 // `ultrasec probe <url> --i-own-this`
 //
@@ -391,7 +393,7 @@ async function checkSecurityTxt(ctx: Ctx, u: URL): Promise<void> {
       "info",
       "No security.txt",
       "low",
-      `[url:${st.toString()}]`,
+      `[url:${shown(st)}]`,
       "No /.well-known/security.txt (RFC 9116) — no documented way to report a vulnerability.",
       "CWE-200",
     );
@@ -407,7 +409,7 @@ async function checkGraphql(ctx: Ctx, u: URL): Promise<void> {
       "graphql",
       "GraphQL introspection enabled",
       "medium",
-      `[url:${u.toString()}]`,
+      `[url:${shown(u)}]`,
       "Introspection returned the schema — an attacker can enumerate every type, query and mutation.",
       "CWE-200",
     );
@@ -430,7 +432,7 @@ async function checkDeep(ctx: Ctx, u: URL): Promise<void> {
     const res = await fetchWithin(ctx, target, { method: "GET" });
     if (!res) continue;
     if (res.status === 200 && d.needle.test(res.body))
-      add(ctx, "exposure", d.title, "high", `[url:${target.toString()}]`, `${target.pathname} is served and its content matches a sensitive file.`, "CWE-538");
+      add(ctx, "exposure", d.title, "high", `[url:${shown(target)}]`, `${target.pathname} is served and its content matches a sensitive file.`, "CWE-538");
   }
 }
 
@@ -463,6 +465,9 @@ function renderProbeMd(r: ProbeReport): string {
   }
   return `${L.join("\n")}\n`;
 }
+
+/** A probed URL as it may be printed or stored: a password or token in it is masked. */
+const shown = (u: URL): string => redactSecrets(u.toString());
 
 export async function runProbe(args: ParsedArgs, deps: { resolveIp?: Resolver } = {}): Promise<number> {
   const resolveIp = deps.resolveIp ?? defaultResolver;
@@ -503,13 +508,18 @@ export async function runProbe(args: ParsedArgs, deps: { resolveIp?: Resolver } 
   const graphql = flagBool(args, "graphql");
   const timeout = numFlag(args, "timeout") ?? 10_000;
   const out = resolve(flagStr(args, "out") ?? ".ultrasec");
+  const outProblem = overwriteProblem(out, ["PROBE.json", "PROBE.md"]);
+  if (outProblem) {
+    eprintln(`ultrasec probe: ${outProblem}`);
+    return 2;
+  }
   // The address checked above is the address every request connects to — the
   // probe does not follow redirects, so there is no second hostname to re-check.
   const ctx: Ctx = { cap: deep ? 24 : 12, made: 0, timeout, findings: [], truncated: false, pinned };
 
   const main = await fetchWithin(ctx, url, { method: "GET" });
   if (!main) {
-    eprintln(`ultrasec probe: could not reach ${url.toString()} (connection failed or timed out).`);
+    eprintln(`ultrasec probe: could not reach ${shown(url)} (connection failed or timed out).`);
     return 1;
   }
 
@@ -523,7 +533,7 @@ export async function runProbe(args: ParsedArgs, deps: { resolveIp?: Resolver } 
   if (deep) await checkDeep(ctx, url);
 
   const report: ProbeReport = {
-    target: url.toString(),
+    target: shown(url),
     resolvedIp,
     note: ctx.truncated ? `request cap (${ctx.cap}) reached — some optional checks were skipped.` : "",
     requestsMade: ctx.made,

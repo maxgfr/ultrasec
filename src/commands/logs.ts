@@ -17,6 +17,7 @@ import { renderSigmaRules } from "../logs/sigma.js";
 import { buildGraph } from "../graph.js";
 import { writeDossier, countBySeverity } from "../store.js";
 import { VERSION, SCHEMA_VERSION, type Manifest } from "../types.js";
+import { outDirProblem } from "../runlayout.js";
 
 // `ultrasec logs <path…> [--out DIR] [--format F] [--budget B] [--max-lines N]
 //   [--no-redact] [--json]`
@@ -59,6 +60,11 @@ export async function runLogs(args: ParsedArgs): Promise<number> {
   }
 
   const out = resolve(flagStr(args, "out") ?? ".ultrasec-logs");
+  const outProblem = outDirProblem(base, out);
+  if (outProblem) {
+    eprintln(`ultrasec logs: ${outProblem}`);
+    return 2;
+  }
   const budget = (flagStr(args, "budget") ?? "standard") as AnalyzeOptions["budget"];
   if (!["quick", "standard", "thorough"].includes(budget)) {
     eprintln(`ultrasec logs: unknown --budget '${budget}' (expected quick|standard|thorough).`);

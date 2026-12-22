@@ -8,7 +8,7 @@ import { renderAuditReport, reportStatus, type AuditReportOptions, type ReportSt
 import { renderReportHtml } from "./md-html.js";
 import { renderReport, renderSummary } from "./report.js";
 import { renderHtml } from "./html.js";
-import { KEPT_FILES } from "../runlayout.js";
+import { isOurs, KEPT_FILES } from "../runlayout.js";
 
 // Writing THE report — the one function `render`, `run` and `audit` share, so
 // the three can never produce different deliverables for the same run.
@@ -90,7 +90,8 @@ export function deliverReport(run: string, dossier: Dossier, opts: DeliverOption
   for (const stale of [...(wantMd ? [] : ["REPORT.md"]), ...(wantHtml ? [] : ["REPORT.html"]), "SUMMARY.md", "index.html"]) {
     const p = join(run, stale);
     // `index.html` is anybody's name: only a page this tool wrote is stale.
-    if (existsSync(p) && /ultrasec/i.test(readFileSync(p, "utf8"))) {
+    const wroteIt = stale.startsWith("REPORT.") ? existsSync(p) && /ultrasec/i.test(readFileSync(p, "utf8")) : isOurs(run, stale);
+    if (wroteIt) {
       rmSync(p, { force: true });
       removed.push(p);
     }

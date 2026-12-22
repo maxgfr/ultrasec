@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { flagBool, flagStr, println, eprintln, type ParsedArgs } from "../util.js";
+import { overwriteProblem } from "../runlayout.js";
+import { redactSecrets } from "../redact.js";
 
 // `ultrasec route <target>` — the triage desk for work OUTSIDE ultrasec's scope.
 //
@@ -320,10 +322,15 @@ export function runRoute(args: ParsedArgs): number {
     return 2;
   }
   const c = classifyTarget(target);
-  const result = buildResult(target, c);
+  const result = buildResult(redactSecrets(target), c);
 
   if (flagStr(args, "out") !== undefined || flagBool(args, "write")) {
     const out = resolve(flagStr(args, "out") ?? ".");
+    const outProblem = overwriteProblem(out, ["ROUTE.md"]);
+    if (outProblem) {
+      eprintln(`ultrasec route: ${outProblem}`);
+      return 2;
+    }
     mkdirSync(out, { recursive: true });
     const p = join(out, "ROUTE.md");
     writeFileSync(p, renderMd(result));

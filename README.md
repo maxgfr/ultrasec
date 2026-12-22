@@ -473,8 +473,10 @@ See [references/other-modes.md](skills/ultrasec/references/other-modes.md).
 Every scanner ultrasec knows how to drive, normalized into one finding model and
 correlated (the same advisory seen by three tools becomes one multi-source
 finding). Everything degrades gracefully: not installed ⇒ skipped with a note,
-`scan --offline` skips the network-dependent audits, and `ultrasec tools` shows
-the live status of each.
+`ultrasec tools` shows the live status of each, and `--offline` makes no network
+request at all: the scanners that need one are skipped (`semgrep` and `opengrep`
+download their rules, so they are too), the others use the database they already
+have, and the tree-sitter grammars are not fetched.
 
 | Tool | Covers | Needs |
 |---|---|---|
@@ -563,8 +565,14 @@ node scripts/ultrasec.mjs clean --run .ultrasec --docker   # + pulled scanner im
 node scripts/ultrasec.mjs clean --docker --dry-run         # preview what would be removed
 ```
 
+`clean` recognises a run by what its files contain, not by their names: a folder
+where nothing proves that ultrasec wrote it is refused (exit 2), and a file
+ultrasec did not write stays, even inside a run. For the same reason a scan
+refuses an `--out` folder that holds an `index.html`, a `manifest.json` or a
+`SUMMARY.md` of yours.
+
 `clean --docker` removes only the artifacts ultrasec is responsible for (the
-scanner images, `ultrasec-toolbox`, and the `*trivy-cache*` volume) — your
+scanner images, `ultrasec-toolbox`, and the `ultrasec…trivy-cache` volume) — your
 other Docker images are untouched. The compose stack tears down the same way with
 `docker compose down -v`.
 

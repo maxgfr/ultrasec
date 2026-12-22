@@ -33,7 +33,7 @@ import { writeDossier, loadDossier, mergeDossier, countBySeverity, type Dossier 
 import { VERSION, SCHEMA_VERSION, type Finding, type Manifest } from "../types.js";
 import { loadContextDoc } from "../context.js";
 import { classifyDependencyReachability } from "../reachability.js";
-import { outDirProblem, readPath } from "../runlayout.js";
+import { markRun, outDirProblem, readPath } from "../runlayout.js";
 
 // Budget presets scale call-graph depth × candidate breadth. `standard` reproduces
 // the historical defaults (6 hops / 1000 candidates).
@@ -106,6 +106,22 @@ export async function runScan(args: ParsedArgs): Promise<number> {
   if (policyProblem) {
     eprintln(`ultrasec: ${policyProblem}. Use \`ultrasec tools\` to list names.`);
     return 2;
+  }
+
+  // Read the run to merge into BEFORE scanning. An unreadable one used to be
+  // noticed at the end and replaced by a fresh dossier: every finding and every
+  // verdict in it was lost, with exit 0.
+  let prev: Dossier | undefined;
+  if (flagBool(args, "merge") && existsSync(join(out, "findings.json"))) {
+    try {
+      prev = loadDossier(out);
+      mergeDossier(prev, prev); // the fields a merge reads are there
+    } catch (e) {
+      eprintln(
+        `ultrasec: cannot merge into the run at ${out} (${e instanceof Error ? e.message : String(e)}). Nothing was written — repair that file, or start over without --merge (\`audit --fresh\`), which replaces its findings and verdicts.`,
+      );
+      return 2;
+    }
   }
 
   // Scope knobs (large-repo focus): prune the walk so a huge tree is never fully read.
@@ -209,6 +225,7 @@ export async function runScan(args: ParsedArgs): Promise<number> {
     return 2;
   }
 
+  markRun(out);
   const scanOpts = { scope: effectiveScope, include, exclude, maxFiles, gitignore };
   const resume = flagBool(args, "resume");
   const cache = resume ? loadScanCache(out) : undefined;
@@ -362,7 +379,7 @@ export async function runScan(args: ParsedArgs): Promise<number> {
   // (grype's `sbom:` mode, package-checker's `--source`) — skipped right along
   // with the adapters when tools aren't going to run this pass.
   timer.mark("sbom");
-  const sbomResult = skipTools ? undefined : generateSbom(repo, out);
+  const sbomResult = skipTools ? undefined : generateSbom(repo, out, offline);
   timer.mark("tools");
   if (skipTools) step(`external scanners skipped`);
   // `--resume` also replays the external scanners whose output is a pure
@@ -516,37 +533,29 @@ export async function runScan(args: ParsedArgs): Promise<number> {
   const nextDossier: Dossier = { manifest, findings, graph };
   let final = nextDossier;
   let mergedNote = "";
-  if (flagBool(args, "merge") && existsSync(join(out, "findings.json"))) {
-    try {
-      const prev = loadDossier(out);
-      final = mergeDossier(prev, nextDossier);
-      mergedNote = ` · merged into ${prev.findings.length} prior finding(s)`;
-      // Re-classify the WHOLE merged set, not just this pass's findings.
-      //
-      // `demoteNoise` above ran before the prior dossier was folded back in, so
-      // a merged run shipped two generations of rules side by side: findings
-      // scanned today classified by today's rules, findings carried over
-      // classified by whatever was in force when they were first seen. On a
-      // real run that left 7 semgrep CWE-798 hits on `*.sealed-secret.yaml` at
-      // HIGH while 34 gitleaks hits on the same files sat at info — the report
-      // then listed the seven among the candidates nobody had read.
-      //
-      // Noise classification is a pure function of (finding, repo), so running
-      // it again over the final set is the right shape; `demoteNoise` skips
-      // anything already carrying `noise`, which makes it idempotent and keeps
-      // the manifest's tally a count of the whole dossier.
-      const reNoised = demoteNoise(final.findings, repo, { includeTests });
-      final = {
-        ...final,
-        findings: reNoised.findings,
-        manifest: { ...final.manifest, ...(reNoised.downgraded.length ? { downgraded: reNoised.downgraded } : {}) },
-      };
-    } catch (e) {
-      // Surface rather than hide — a present-but-unreadable dossier is a real problem.
-      eprintln(
-        `ultrasec: could not merge into the existing dossier at ${out} (${e instanceof Error ? e.message : String(e)}); writing a fresh dossier instead.`,
-      );
-    }
+  if (prev) {
+    final = mergeDossier(prev, nextDossier);
+    mergedNote = ` · merged into ${prev.findings.length} prior finding(s)`;
+    // Re-classify the WHOLE merged set, not just this pass's findings.
+    //
+    // `demoteNoise` above ran before the prior dossier was folded back in, so
+    // a merged run shipped two generations of rules side by side: findings
+    // scanned today classified by today's rules, findings carried over
+    // classified by whatever was in force when they were first seen. On a
+    // real run that left 7 semgrep CWE-798 hits on `*.sealed-secret.yaml` at
+    // HIGH while 34 gitleaks hits on the same files sat at info — the report
+    // then listed the seven among the candidates nobody had read.
+    //
+    // Noise classification is a pure function of (finding, repo), so running
+    // it again over the final set is the right shape; `demoteNoise` skips
+    // anything already carrying `noise`, which makes it idempotent and keeps
+    // the manifest's tally a count of the whole dossier.
+    const reNoised = demoteNoise(final.findings, repo, { includeTests });
+    final = {
+      ...final,
+      findings: reNoised.findings,
+      manifest: { ...final.manifest, ...(reNoised.downgraded.length ? { downgraded: reNoised.downgraded } : {}) },
+    };
   }
   stage("write", `writing the dossier to ${out}…`);
   writeDossier(out, final);

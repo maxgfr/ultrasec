@@ -1,7 +1,8 @@
 # Commands: what `--help` does not say
 
 `ultrasec <command> --help` prints one command's flags. `--json`, `--quiet`, `--report <file>` and
-`--no-journal` work everywhere. An unknown flag exits 2.
+`--no-journal` work everywhere. A flag the command does not take exits 2 before
+anything runs (`clean` takes `--run`, not `--out`).
 
 ## The run folder
 
@@ -12,7 +13,8 @@
 
 `clean` keeps `REPORT.*`, `findings.json`, `manifest.json`, `CONTEXT.md` and `NARRATIVE.json`; copy out
 `IMPLEMENT.md`, `ultrasec-variants.yaml` or an SBOM first. `audit` cleans too, without `--keep-work`. A
-file ultrasec did not write is never removed. The run folder cannot be the audited repo itself.
+file ultrasec did not write is never removed. The run folder cannot be the audited repo itself, nor
+a folder holding files of that kind that are not a run's (exit 2): give it its own.
 
 ## Scanning
 
@@ -23,8 +25,8 @@ file ultrasec did not write is never removed. The run folder cannot be the audit
   `--diff` scan unless you pass `--tools auto`. `--diff <ref>` adds the files that depend on the change,
   two hops deep.
 - **Scanners:** `--tools a,b` picks them; `--require-tools a,b` makes the scan exit 1 (and the report a
-  DRAFT) if one did not complete. `--offline` turns off the feeds and every scanner that needs the
-  network, not the grammar download. `--docker` runs them from images.
+  DRAFT) if one did not complete. `--offline` makes no network request: no feeds, no grammar
+  download, and no scanner that needs one (`semgrep` and `opengrep` included). `--docker` runs them from images.
 - **Secrets:** gitleaks reads the files a commit would contain, not the history. A deleted credential
   is found only with `--secrets-history`; without it `toolStatus` says so.
 - **More recall:** `--sinks` lists dangerous calls with no traced source. `--log-hygiene` adds logging
