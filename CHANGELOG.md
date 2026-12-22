@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [1.143.1](https://github.com/maxgfr/ultrasec/compare/v1.143.0...v1.143.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* fail a scanner that crashed, and keep --offline off the network ([2a1d0d5](https://github.com/maxgfr/ultrasec/commit/2a1d0d53942655ad9bda68179b044204686a9a53))
+* mask every credential a log line or a scanner message quotes ([62167e0](https://github.com/maxgfr/ultrasec/commit/62167e07b2cab3c6c653271a59c6eddf47c6c314))
+* only delete or overwrite what ultrasec can prove it wrote ([a725b46](https://github.com/maxgfr/ultrasec/commit/a725b46b6bd80f8e3e61463d6df6baa8811f0813))
+
 # [1.143.0](https://github.com/maxgfr/ultrasec/compare/v1.142.1...v1.143.0) (2026-12-22)
 
 
