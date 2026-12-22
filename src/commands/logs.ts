@@ -89,6 +89,10 @@ export async function runLogs(args: ParsedArgs): Promise<number> {
   const { findings, stats, truncation } = await analyzeLogs(files, { budget, format, maxLines, redact: redactOn, base, windowSec });
   findings.sort((a, b) => byStr(a.id, b.id));
 
+  // An empty file (rotation, a wrong path) has no attack in it because it has nothing in it.
+  const empty = stats.files.filter((f) => f.lines === 0).map((f) => f.path);
+  if (empty.length) truncation.push(`${empty.length} file(s) held no line, so nothing was examined there: ${empty.join(", ")}`);
+
   const graph = buildGraph({ repo: base, files: [] });
 
   // See analyze.ts's per-family cap: overflow there is genuinely analogous to
@@ -114,7 +118,7 @@ export async function runLogs(args: ParsedArgs): Promise<number> {
     schemaVersion: SCHEMA_VERSION,
     repo: base,
     generatedNote:
-      "Log-forensics run: deterministic attack-signature + scanner-UA detection, per-IP behavioral aggregation (brute-force/compromise, request bursts, scan/recon→hit), and secret/PII-leak detection over ingested log files — candidates only, YOU judge each (see the log-forensics playbook). No dataflow reasoning.",
+      "Log-forensics run: deterministic attack-signature + scanner-UA detection, per-IP behavioral aggregation (brute-force/compromise, request bursts, scan/recon→hit), and secret/PII-leak detection over ingested log files — candidates only, YOU judge each (see references/other-modes.md). No dataflow reasoning.",
     languages: [],
     toolsRun: [],
     counts: { findings: findings.length, bySeverity: countBySeverity(findings) },
@@ -201,7 +205,7 @@ export async function runLogs(args: ParsedArgs): Promise<number> {
     if (truncation.length > 10) println(`    - …and ${truncation.length - 10} more`);
   }
   if (sigmaPath) println(`  sigma rules → ${sigmaPath}  (import into your SIEM; thresholds/correlation are the SIEM's job)`);
-  println(`  next: read ${join(out, "DOSSIER.md")}; triage with the log-forensics playbook; verify with \`ultrasec verify --run ${out}\`.`);
+  println(`  next: read ${join(out, "DOSSIER.md")}; how to triage: references/other-modes.md; verify with \`ultrasec verify --run ${out}\`.`);
   return 0;
 }
 

@@ -4,6 +4,7 @@ import type { Finding } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding } from "./normalize.js";
 import { findManifestDirs } from "../walk.js";
+import { exitProblem, jsonReport, notAnalysed } from "./report-check.js";
 
 // GuardDog → malicious packages and typosquats.
 //
@@ -46,6 +47,15 @@ function ecosystems(repo: string): string[] {
 /** GuardDog reports a confidence-ish `severity`; map conservatively. */
 const SEV: Record<string, "critical" | "high" | "medium"> = { critical: "critical", high: "high", medium: "medium" };
 
+/**
+ * `verify` prints an array of `{dependency, version, result: {results, errors}}`;
+ * `scan` prints the inner object alone. Flattened to one row shape.
+ */
+function resultRows(doc: any): any[] {
+  const rows: any[] = Array.isArray(doc) ? doc : doc?.results || doc?.result ? [doc] : [];
+  return rows.filter(Boolean).map((r) => (r.result ? { ...r.result, package: r.dependency, version: r.version } : r));
+}
+
 export const guarddog: ToolAdapter = {
   name: "guarddog",
   category: "dep",
@@ -55,6 +65,19 @@ export const guarddog: ToolAdapter = {
   network: true, // fetches the package to inspect what will actually be installed
   applicable: (repo) => (ecosystems(repo).length ? null : "no npm/pypi/go manifest found"),
   argv: (target) => [ecosystems(target)[0] ?? "npm", "verify", target, "--output-format", "json"],
+  report(raw, exit) {
+    const failed = exitProblem(exit);
+    if (failed) return { failed };
+    const base = jsonReport(raw, (v) => typeof v === "object" && v !== null);
+    if (base.failed) return base;
+    const broken = resultRows(JSON.parse(raw)).filter((r) => Object.keys(r.errors ?? {}).length);
+    const degraded = notAnalysed(
+      broken.length,
+      "package(s) GuardDog could not fully check",
+      broken[0] && `${broken[0].package}: ${Object.values(broken[0].errors)[0]}`,
+    );
+    return degraded ? { degraded } : {};
+  },
   parse(raw): Finding[] {
     let doc: any;
     try {
@@ -62,15 +85,15 @@ export const guarddog: ToolAdapter = {
     } catch {
       return [];
     }
-    // Either a single result object or an array of them, depending on version.
-    const results: any[] = Array.isArray(doc) ? doc : doc.results ? [doc] : [];
+    const results = resultRows(doc);
     const out: Finding[] = [];
     for (const r of results) {
       const pkg = r.package ?? r.dependency ?? "";
       const version = r.version ?? undefined;
       // `results` maps rule name -> matches (or a message string).
       for (const [rule, detail] of Object.entries(r.results ?? {})) {
-        if (!detail || (Array.isArray(detail) && detail.length === 0)) continue;
+        // Every rule is listed; one that matched nothing holds null, "", [] or {}.
+        if (!detail || (typeof detail === "object" && Object.keys(detail).length === 0)) continue;
         const note = typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 300);
         out.push(
           makeToolFinding({

@@ -33,7 +33,7 @@ import { writeDossier, loadDossier, mergeDossier, countBySeverity, type Dossier 
 import { VERSION, SCHEMA_VERSION, type Finding, type Manifest } from "../types.js";
 import { loadContextDoc } from "../context.js";
 import { classifyDependencyReachability } from "../reachability.js";
-import { readPath } from "../runlayout.js";
+import { outDirProblem, readPath } from "../runlayout.js";
 
 // Budget presets scale call-graph depth × candidate breadth. `standard` reproduces
 // the historical defaults (6 hops / 1000 candidates).
@@ -74,6 +74,11 @@ export async function runScan(args: ParsedArgs): Promise<number> {
     eprintln(`ultrasec: --repo '${repo}' is not a directory. Aborting — an unscannable path must not report a clean audit.`);
     return 2;
   }
+  const outProblem = outDirProblem(repo, out);
+  if (outProblem) {
+    eprintln(`ultrasec: ${outProblem}`);
+    return 2;
+  }
 
   // A required tool is an execution obligation, including in scoped scans —
   // additive to `auto` on a full scan, the selection on a scoped/diff one.
@@ -87,7 +92,7 @@ export async function runScan(args: ParsedArgs): Promise<number> {
   // list by hand to find which of nine scanners ultrasec does not run.
   const known = (name: string) => ADAPTERS.some((a) => a.name === name);
   const unknownRequired = required.filter((name) => !known(name));
-  const unknownSelected = required.length > 0 ? (selected?.filter((name) => !known(name)) ?? []) : [];
+  const unknownSelected = selected?.filter((name) => !known(name)) ?? [];
   const policyProblem =
     unknownRequired.length > 0
       ? `unknown scanner name(s) in --require-tools: ${unknownRequired.map((n) => `'${n}'`).join(", ")}`
@@ -621,6 +626,12 @@ export async function runScan(args: ParsedArgs): Promise<number> {
     println(`  external scanners skipped in scoped mode — pass \`--tools auto\` to run them.`);
   } else if (!skipTools) {
     println(`  external tools run: ${tool.toolsRun.join(", ") || "none"}  (\`ultrasec tools\` to see/install more)`);
+  }
+  // On stdout, next to the list of what ran: a scanner that died is a hole in the
+  // result, and the manifest alone is a place nobody has to look.
+  for (const s of perToolStatus ?? []) {
+    if (s.status === "failed") println(`  ⚠️  ${s.name} FAILED — not a clean result, its coverage is missing: ${s.note ?? "no output"}`);
+    else if (s.degraded) println(`  ⚠️  ${s.name} only partly covered the repo: ${s.degraded}`);
   }
   if (sbomResult) println(`  sbom: ${sbomResult.note}`);
   println(

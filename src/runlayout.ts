@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Where each artifact of a run directory lives — the one place that decides it.
@@ -66,3 +66,72 @@ export const KEPT_FILES: readonly string[] = ["REPORT.md", "REPORT.html", "findi
  * deletes left a run with two reports that disagreed.
  */
 export const LEGACY_DELIVERABLES: readonly string[] = ["JOURNAL.md"];
+
+// ── Which entries are ours ─────────────────────────────────────────────────
+//
+// `clean` (and `audit`, which cleans after itself) used to delete every entry
+// that was not a deliverable. Pointed at a source tree — `audit --out .`, or
+// `clean --run <repo>` — that removed `.git`, `src/` and the rest. So a delete
+// is now decided by what ultrasec WRITES, and an entry nobody here wrote stays.
+
+const STAGES = "ASSUMPTIONS|CONTEXT|COUNCIL|COVERAGE|GUARDS|IMPLEMENT|INVESTIGATE|LOGSTATS|NARRATIVE|PROBE|REVALIDATE|ROUTE|THROTTLE|TRIAGE|VARIANTS|VERIFY";
+
+/** Names no other tool uses: finding one is what makes a directory a run. */
+const DISTINCT: readonly RegExp[] = [
+  new RegExp(`^(${STAGES})\\.(todo|scaffold|leads)(\\.[\\w-]+)*\\.(json|md)$`),
+  /^\.work$/,
+  /^DOSSIER\.md$/,
+  /^PACK-SUGGESTIONS\.json$/,
+  /^attack-surface\.json$/,
+  /^ultrasec-(variants|logs\.sigma)\.ya?ml$/,
+];
+
+/** Names ultrasec writes that another project could use too. */
+const SHARED: readonly RegExp[] = [
+  new RegExp(`^(${STAGES})\\.(json|md)$`),
+  /^(MAP|SUMMARY)\.md$/,
+  /^index\.html$/,
+  /^(graph|dossier)\.json$/,
+  /^(cache|council|orchestration)$/,
+  // The answer files an adjudicating agent leaves next to the worklists.
+  /^[\w.-]*(verdict|discover|revalidat|triage|guard|throttle|assumption|variant)[\w.-]*\.json$/i,
+];
+
+const KEPT = new Set([...KEPT_FILES, ...LEGACY_DELIVERABLES]);
+
+export interface RunEntries {
+  /** Written by ultrasec, or left by an agent answering one of its worklists. */
+  ours: string[];
+  /** Everything else. When there is any, the names other projects share count as foreign too. */
+  foreign: string[];
+  /** Something only an ultrasec run holds is present. */
+  isRun: boolean;
+}
+
+/** Sort the top-level entries of `dir` into what ultrasec wrote and what it did not. */
+export function runEntries(dir: string): RunEntries {
+  const names = readdirSync(dir).sort();
+  const distinct = names.filter((n) => DISTINCT.some((re) => re.test(n)));
+  const shared = names.filter((n) => !distinct.includes(n) && (KEPT.has(n) || SHARED.some((re) => re.test(n))));
+  const other = names.filter((n) => !distinct.includes(n) && !shared.includes(n) && n !== ".DS_Store");
+  const isRun = distinct.length > 0 || isDossier(join(dir, "findings.json")) || names.length === 0 || (other.length === 0 && shared.length > 0);
+  if (!other.length) return { ours: names, foreign: [], isRun };
+  // Next to files ultrasec did not write, `index.html` or `cache/` is more
+  // likely theirs than ours, and only one of the two mistakes can be undone.
+  return { ours: distinct, foreign: names.filter((n) => !distinct.includes(n)), isRun };
+}
+
+function isDossier(path: string): boolean {
+  try {
+    const d = JSON.parse(readFileSync(path, "utf8")) as { schemaVersion?: unknown; findings?: unknown };
+    return d.schemaVersion !== undefined && Array.isArray(d.findings);
+  } catch {
+    return false;
+  }
+}
+
+/** Why `out` cannot hold a run of `repo`, or undefined when it can. */
+export function outDirProblem(repo: string, out: string): string | undefined {
+  if (repo !== out) return undefined;
+  return `the run directory is the audited repository itself (${out}) — its files would mix with yours. Use a sub-folder: --out ${join(out, ".ultrasec")}`;
+}

@@ -409,6 +409,50 @@ describe("RNG provenance is an identity, not a matching name", () => {
   });
 });
 
+// The most common safe SQL there is — a constant statement with its values bound —
+// was reported as HIGH injection on every call, and `res.status(404).end()` as
+// reflected XSS. On a 10-file Express API that was 9 of the 12 taint candidates.
+describe("a call whose interpreted value is constant", () => {
+  const js = langForFile("x.js")!;
+  const go = langForFile("x.go")!;
+  const rb = langForFile("x.rb")!;
+  const php = langForFile("x.php")!;
+  const sql = (lang: typeof js, callee: string, receiver: string | undefined, lines: string[]) => kinds(at(lang, callee, receiver, lines)).includes("sql");
+
+  it("is not an injection when the statement is one literal with bound values", () => {
+    expect(sql(js, "query", "pool", ['pool.query("SELECT * FROM t WHERE id = $1", [id]);'])).toBe(false);
+    expect(
+      sql(js, "query", "pool", ["pool.query(", "  `SELECT *", "     FROM t", "    WHERE a = 'x'", "      AND id = $1", "    ORDER BY id`,", "  [id],", ");"]),
+    ).toBe(false);
+    expect(sql(py, "execute", "cur", ['cur.execute("SELECT * FROM t WHERE id = %s", (uid,))'])).toBe(false);
+    expect(sql(java, "prepareStatement", "c", ['c.prepareStatement("SELECT 1 FROM t WHERE id = ?");'])).toBe(false);
+    expect(sql(go, "QueryContext", "db", ['db.QueryContext(ctx, "SELECT 1 FROM t WHERE id = $1", id)'])).toBe(false);
+    expect(sql(rb, "where", "User", ['User.where("name = ?", params[:q])'])).toBe(false);
+  });
+
+  it("stays a candidate as soon as anything else can be in the statement", () => {
+    expect(sql(js, "query", "pool", ["pool.query(`SELECT * FROM t WHERE id = ${id}`, []);"])).toBe(true);
+    expect(sql(js, "query", "pool", ['pool.query("SELECT * FROM t WHERE id = " + id);'])).toBe(true);
+    expect(sql(js, "query", "pool", ["pool.query(sql, [id]);"])).toBe(true);
+    expect(sql(js, "query", "pool", ["pool.query(`SELECT *", "  FROM t /* ${hint} */", "  WHERE 1 = 1`);"])).toBe(true);
+    expect(sql(js, "query", "pool", ["pool.query(`SELECT *", "  FROM t", "  WHERE id = ${id}`);"])).toBe(true);
+    expect(sql(py, "execute", "cur", ['cur.execute(f"SELECT * FROM t WHERE id = {uid}")'])).toBe(true);
+    expect(sql(py, "execute", "cur", ['cur.execute("SELECT * FROM t WHERE id = %s" % uid)'])).toBe(true);
+    expect(sql(py, "execute", "cur", ['cur.execute("SELECT * FROM t WHERE id = {}".format(uid))'])).toBe(true);
+    expect(sql(go, "QueryContext", "db", ['db.QueryContext(ctx, fmt.Sprintf("SELECT %s", c))'])).toBe(true);
+    expect(sql(rb, "where", "User", ["User.where(\"name = '#{params[:q]}'\")"])).toBe(true);
+    expect(sql(php, "mysqli_query", undefined, ['mysqli_query($c, "SELECT * FROM t WHERE id = $id");'])).toBe(true);
+  });
+
+  it("is not XSS when the response body is empty or constant", () => {
+    const xss = (line: string, callee: string, receiver?: string) => kinds(at(js, callee, receiver, [line])).includes("xss");
+    expect(xss("res.status(404).end();", "end")).toBe(false);
+    expect(xss('res.send("not found");', "send", "res")).toBe(false);
+    expect(xss("res.send(`<h1>${name}</h1>`);", "send", "res")).toBe(true);
+    expect(xss("res.send(body);", "send", "res")).toBe(true);
+  });
+});
+
 describe("refutation is opt-in and never widens a rule", () => {
   it("behaves exactly as before when the caller supplies no lines", () => {
     expect(kinds(findSinks(java, [{ callee: "getInstance", receiver: "Cipher", line: 1 }]))).toContain("crypto");
@@ -417,7 +461,7 @@ describe("refutation is opt-in and never widens a rule", () => {
 
   it("keeps a rule with no refutedBy untouched", () => {
     const js = langForFile("x.js")!;
-    expect(kinds(at(js, "query", "db", ['db.query("SELECT 1"); // AES/GCM/NoPadding SecureRandom'], 1))).toContain("sql");
+    expect(kinds(at(js, "eval", undefined, ['eval("1"); // AES/GCM/NoPadding SecureRandom'], 1))).toContain("code");
   });
 
   it("tolerates a line number the file does not have", () => {

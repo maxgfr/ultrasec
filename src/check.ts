@@ -174,6 +174,10 @@ export function check(dossier: Dossier, opts: CheckOptions = {}): CheckResult {
   for (const f of findings) {
     // Dismissed findings need not resolve (the code may have been the false lead).
     if (f.status === "dismissed") continue;
+    // A confirmation that cites nothing had no citation to dangle, so it passed.
+    // A package finding is identified by name and version: several scanners give no file.
+    if (f.status === "confirmed" && f.category !== "dep" && !locsOf(f).length)
+      dangling.push({ id: f.id, file: "(none)", line: 0, reason: "confirmed without citing any [file:line]" });
     for (const loc of locsOf(f)) {
       // External references (absolute dependency paths, etc.) aren't repo
       // citations — don't grade or read them.
@@ -251,6 +255,10 @@ export function check(dossier: Dossier, opts: CheckOptions = {}): CheckResult {
     ok = false;
     messages.push(`${dangling.length} dangling citation(s) — a cited [file:line] does not resolve (hallucinated or stale).`);
   }
+  // The gate grades the findings there are; it says nothing about the ones a dead
+  // scanner never produced. Reported, never failing: `--require-tools` is the gate.
+  const deadScanners = (dossier.manifest.toolStatus ?? []).filter((s) => s.status === "failed").map((s) => s.name);
+  if (deadScanners.length) messages.push(`${deadScanners.length} scanner(s) failed (${deadScanners.join(", ")}) — their coverage is missing, not clean.`);
   // Never silent: a citation graded against a different tree is a fact the reader
   // needs, or "grounding OK" quietly means something narrower than it says.
   if (historical > 0)
@@ -273,7 +281,7 @@ export function check(dossier: Dossier, opts: CheckOptions = {}): CheckResult {
     // into a hard failure would push adjudicators to pick a ground to get green.
     if (unargued.length > 0)
       messages.push(
-        `${unargued.length} high/critical dismissal(s) name no ground (${unargued.slice(0, 5).join(", ")}${unargued.length > 5 ? ", …" : ""}) — set the verdict's \`brocard\` field so the refutation can be reviewed. A prose \`note\` is not read as a ground, however carefully argued: references/dismissal-brocards.md.`,
+        `${unargued.length} high/critical dismissal(s) name no ground (${unargued.slice(0, 5).join(", ")}${unargued.length > 5 ? ", …" : ""}) — set the verdict's \`brocard\` field so the refutation can be reviewed. A prose \`note\` is not read as a ground, however carefully argued: references/adjudication.md.`,
       );
     // Same contract, same reason to report rather than fail.
     if (unscenarioed.length > 0)

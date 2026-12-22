@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { runScan } from "../src/commands/scan.js";
@@ -57,9 +57,14 @@ describe("scan — correlates taint, orphan-sink and tool findings in one pass",
   });
 
   it("folds a co-located same-CWE tool finding into an orphan-sink candidate too (--sinks)", async () => {
-    // db.js:11 (`getUserSafe`'s parameterized query) is not reachable from a source,
-    // so it only surfaces under the opt-in orphan-sink pass — as tool:"ultrasec",
-    // category:"sast", CWE-89. A scanner flagging the same line+CWE corroborates it.
+    // db.js:11 is not reachable from a source, so it only surfaces under the opt-in
+    // orphan-sink pass — as tool:"ultrasec", category:"sast", CWE-89. A scanner
+    // flagging the same line+CWE corroborates it. The fixture's own query there is
+    // parameterized, which is no candidate at all: this copy builds it elsewhere.
+    const repo = mkdtempSync(join(tmpdir(), "ultrasec-scan-orphan-"));
+    cpSync(FIXTURE, repo, { recursive: true });
+    const db = join(repo, "src", "db.js");
+    writeFileSync(db, readFileSync(db, "utf8").replace('query("SELECT * FROM users WHERE id = ?", [id])', "query(statementFor(id))"));
     const semgrep = makeToolFinding({
       tool: "semgrep",
       category: "sast",
@@ -74,7 +79,7 @@ describe("scan — correlates taint, orphan-sink and tool findings in one pass",
     orchestrateMock.mockReturnValueOnce({ findings: [semgrep], toolsRun: ["semgrep"], results: [] });
 
     const out = mkdtempSync(join(tmpdir(), "ultrasec-scan-corr-"));
-    const code = await runScan(parseArgs(["scan", "--repo", FIXTURE, "--out", out, "--no-enrich", "--sinks"]));
+    const code = await runScan(parseArgs(["scan", "--repo", repo, "--out", out, "--no-enrich", "--sinks"]));
     expect(code).toBe(0);
 
     const findings = loadFindings(out);

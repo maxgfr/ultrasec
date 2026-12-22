@@ -9,6 +9,7 @@ import { appendJournal, writeReport, UnknownReportFormat, REPORT_FORMATS, type T
 import { COMMAND_HANDLERS, type CommandHandler } from "./commands/registry.js";
 import { runStdioServer } from "./mcp/stdio.js";
 import { startHttpServer } from "./mcp/http.js";
+import { commandHelp, unknownFlags } from "./help.js";
 
 export const HELP = `ultrasec ${VERSION} — cross-file security audit (taint + AI + tool orchestration)
 
@@ -58,6 +59,7 @@ COMMANDS
              --diff <ref>/--since <commit> · --merge · --resume (incremental) ·
              --secrets-history (gitleaks walks every commit; default scans a
              snapshot of the tracked files and reports history as not scanned) ·
+             --dossier index|full (DOSSIER.md as a ranked index, or with every packet) ·
              --quiet (mute the stderr progress stream) · --json.
   import     Ingest an upstream AI scanner's exported findings (deepsec) into the
              dossier: map → correlate → risk-rank → fold in (preserving verdicts).
@@ -223,9 +225,10 @@ COMMANDS
              orchestration and council scratch — KEEPING REPORT.md/REPORT.html,
              findings.json, manifest.json, CONTEXT.md and NARRATIVE.json (and an
              older run's top-level JOURNAL.md); --all wipes the
-             whole run dir, --keep-output keeps everything. With --docker also
+             whole run dir (refused if it holds other files), --keep-output keeps everything. With --docker also
              removes the scanner images + toolbox image + trivy cache volume
-             (--dry-run to preview). A run that was never scanned is removed whole.
+             (--dry-run to preview). A folder with no ultrasec
+             artifact is refused (exit 2); a file ultrasec did not write is kept.
              Flags: --run · --all · --keep-output · --docker · --dry-run · --json.
   run        Orchestrate the AI stages (context → assumptions → triage → guards →
              throttle → investigate → verify → revalidate → variants → narrative →
@@ -302,7 +305,7 @@ GLOBAL
                         (every installed scanner still runs); on a scoped or
                         --diff scan without --tools it selects them.
                         Skipped/failed/missing outcome exits 1; artifacts are kept.
-  --help, -h     Show this help.
+  --help, -h     Show this help, or one command's: ultrasec <command> --help.
   --version, -v  Print the version.
   --json         Machine-readable output (every command above except render, dossier
                  and mcp). An emitting stage prints {todo, items, counts}, not the
@@ -326,7 +329,7 @@ EXIT CODES
                   / rows refused under --strict / required scanner incomplete
   2  usage or runtime error (bad flag value, unreadable run, unresolvable git ref)
 
-Each command's flags are listed above; \`--help\`/\`-h\` (anywhere) prints this help.
+\`ultrasec <command> --help\` prints that command only. A flag no command knows exits 2.
 Full reference incl. artifacts written per command: skills/ultrasec/references/commands.md.
 `;
 
@@ -339,7 +342,7 @@ export { COMMAND_HANDLERS, type CommandHandler };
 
 export async function dispatch(cmd: string | undefined, args: ParsedArgs): Promise<number> {
   if (cmd === undefined || cmd === "help") {
-    println(HELP);
+    println((args._[1] && commandHelp(HELP, args._[1])) || HELP);
     return 0;
   }
   if (cmd === "version") {
@@ -433,12 +436,18 @@ async function main(): Promise<void> {
   const args = parseArgs(argv);
 
   if (flagBool(args, "help") || args.flags.h === true) {
-    println(HELP);
+    println((args._[0] && commandHelp(HELP, args._[0])) || HELP);
     process.exit(0);
   }
   if (flagBool(args, "version") || args.flags.v === true) {
     println(VERSION);
     process.exit(0);
+  }
+
+  const unknown = unknownFlags(HELP, args.flags);
+  if (unknown.length) {
+    eprintln(`ultrasec: unknown flag(s): ${unknown.map((f) => `--${f}`).join(", ")}. Nothing was run — see \`ultrasec ${args._[0] ?? "<command>"} --help\`.`);
+    process.exit(2);
   }
 
   // Load the tree-sitter grammars ONCE, up front — the only async step; the scan

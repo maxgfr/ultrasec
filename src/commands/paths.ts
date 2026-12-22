@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { flagStr, flagBool, println, eprintln, type ParsedArgs } from "../util.js";
 import { loadDossier } from "../store.js";
+import { SINKS } from "../catalog.js";
 import { SURFACE_FILTERS, type SurfaceFilter } from "../orchestrate.js";
 import { inSurface } from "../surface.js";
 import { SEVERITIES, type Severity } from "../types.js";
@@ -42,6 +43,12 @@ export function runPaths(args: ParsedArgs): number {
     d = loadDossier(run);
   } catch (e) {
     eprintln(`ultrasec paths: ${(e as Error).message}`);
+    return 2;
+  }
+
+  // A mistyped kind matches nothing, which reads as "no such chain".
+  if (kind && !SINKS.some((r) => r.kind === kind) && !d.findings.some((f) => f.sink?.kind === kind)) {
+    eprintln(`ultrasec paths: unknown --kind "${kind}" — expected one of: ${[...new Set(SINKS.map((r) => r.kind))].sort().join(", ")}.`);
     return 2;
   }
 

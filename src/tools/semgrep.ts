@@ -1,6 +1,7 @@
 import type { Finding, Severity } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding, firstCwe } from "./normalize.js";
+import { semgrepReport } from "./report-check.js";
 
 // Semgrep / OpenGrep → pattern + dataflow SAST. Identical JSON schema, so one
 // parser serves both adapters. severity at extra.severity; cwe/refs under
@@ -46,6 +47,7 @@ export const semgrep: ToolAdapter = {
   dockerImage: "semgrep/semgrep:latest",
   dockerEntrypointIsTool: false,
   argv: (target) => ["scan", "--json", "--quiet", "--config", "auto", target],
+  report: semgrepReport,
   parse: (raw) => parseSemgrep("semgrep", raw),
 };
 
@@ -54,5 +56,6 @@ export const opengrep: ToolAdapter = {
   category: "sast",
   // No official OpenGrep image yet (only broken third-party ones) — native-only.
   argv: (target) => ["scan", "--json", "--quiet", "--config", "auto", target],
+  report: semgrepReport,
   parse: (raw) => parseSemgrep("opengrep", raw),
 };

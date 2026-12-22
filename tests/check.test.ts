@@ -42,6 +42,14 @@ describe("check — grounding", () => {
     expect(r.dangling[0]!.reason).toBe("file not found");
   });
 
+  it("fails on a confirmed finding that cites no location at all", () => {
+    const r = check(dossier([{ ...f("a", "", 0), sink: undefined }]));
+    expect(r.ok).toBe(false);
+    expect(r.dangling[0]!.reason).toMatch(/without citing any/);
+    const pkg = { ...f("d", "", 0), sink: undefined, category: "dep" as const, pkg: "lodash" };
+    expect(check(dossier([pkg])).ok).toBe(true);
+  });
+
   it("fails on an out-of-range line (hallucinated location)", () => {
     const r = check(dossier([f("a", "src/db.js", 99999)]));
     expect(r.ok).toBe(false);

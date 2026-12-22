@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync, readdirSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { flagStr, flagBool, println, eprintln, type ParsedArgs } from "../util.js";
 import { ADAPTERS } from "../tools/index.js";
-import { KEPT_FILES, LEGACY_DELIVERABLES } from "../runlayout.js";
+import { KEPT_FILES, LEGACY_DELIVERABLES, runEntries } from "../runlayout.js";
 
 // `ultrasec clean` — tidy up everything ultrasec creates, easily, from the
 // script: the intermediate scan artifacts, and (with --docker) the scanner images
@@ -11,7 +11,8 @@ import { KEPT_FILES, LEGACY_DELIVERABLES } from "../runlayout.js";
 // you're done. By DEFAULT the deliverables are PRESERVED — the report, the
 // dossier it was rendered from and the two authored documents (see
 // `KEPT_FILES`) — and everything else goes: `.work/`, the worklists, DOSSIER.md,
-// the orchestration and council scratch. --all wipes the whole run dir;
+// the orchestration and council scratch. --all wipes the whole run dir (refused
+// when it also holds files ultrasec did not write);
 // --keep-output keeps everything; --dry-run shows what would go.
 
 const TOOLBOX_IMAGE = "ultrasec-toolbox";
@@ -29,23 +30,27 @@ export interface CleanResult {
   kept: string[];
 }
 
-/** Remove a run's intermediates, keeping its deliverables (shared with `audit`). */
+/**
+ * Remove a run's intermediates, keeping its deliverables (shared with `audit`).
+ * Only what ultrasec writes is ever removed: an entry it does not know is kept
+ * and named, so a run directory that is also somebody's folder loses nothing.
+ */
 export function cleanRunDir(run: string, dry = false): CleanResult {
   const removed: string[] = [];
   const kept: string[] = [];
   if (!existsSync(run)) return { removed, kept };
-  let preservedAny = false;
-  for (const entry of readdirSync(run)) {
+  const { ours, foreign } = runEntries(run);
+  for (const entry of ours) {
     if (DELIVERABLES.has(entry)) {
-      preservedAny = true;
       kept.push(`deliverable  ${join(run, entry)}`);
       continue;
     }
     if (!dry) rmSync(join(run, entry), { recursive: true, force: true });
     removed.push(`intermediate  ${join(run, entry)}`);
   }
+  for (const entry of foreign) kept.push(`${DELIVERABLES.has(entry) ? "deliverable " : "not ultrasec's"}  ${join(run, entry)}`);
   // A run that was never scanned or rendered has nothing worth keeping — prune the dir.
-  if (!preservedAny && !dry) rmSync(run, { recursive: true, force: true });
+  if (!kept.length && !dry) rmSync(run, { recursive: true, force: true });
   return { removed, kept };
 }
 
@@ -85,6 +90,24 @@ export function runClean(args: ParsedArgs): number {
   //    but PRESERVE the rendered deliverables so a naive cleanup never destroys the
   //    report a user just produced. --all wipes everything; --keep-output keeps all.
   if (!keepOutput && existsSync(run)) {
+    let entries: ReturnType<typeof runEntries>;
+    try {
+      entries = runEntries(run);
+    } catch (e) {
+      eprintln(`ultrasec clean: ${run} is not a readable directory (${(e as Error).message}).`);
+      return 2;
+    }
+    if (!entries.isRun) {
+      eprintln(`ultrasec clean: ${run} is not an ultrasec run — nothing was removed.`);
+      return 2;
+    }
+    if (all && entries.foreign.length) {
+      const sample = entries.foreign.slice(0, 5).join(", ");
+      eprintln(
+        `ultrasec clean: ${run} also holds ${entries.foreign.length} entry(ies) that may not be ultrasec's (${sample}${entries.foreign.length > 5 ? ", …" : ""}) — nothing was removed. Without --all, only the intermediates go; delete the rest by hand.`,
+      );
+      return 2;
+    }
     if (all) {
       if (!dry) rmSync(run, { recursive: true, force: true });
       removed.push(`output  ${run}`);
@@ -130,7 +153,7 @@ export function runClean(args: ParsedArgs): number {
   println(`ultrasec clean${dry ? " (dry-run)" : ""}:`);
   for (const r of removed) println(`  ${dry ? "would remove" : "removed"}  ${r}`);
   for (const k of kept) println(`  kept  ${k}`);
-  if (kept.length) println(`  (deliverables preserved — pass --all to remove them too)`);
+  if (kept.length) println(`  (kept — --all removes the deliverables too)`);
   if (!withDocker) println(`  (add --docker to also remove scanner images + the trivy cache volume)`);
   return 0;
 }

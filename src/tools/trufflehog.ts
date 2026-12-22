@@ -1,6 +1,7 @@
 import type { Finding } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding } from "./normalize.js";
+import { exitProblem } from "./report-check.js";
 
 // TruffleHog → secrets that are LIVE.
 //
@@ -22,6 +23,11 @@ export const trufflehog: ToolAdapter = {
   dockerImage: "trufflesecurity/trufflehog:latest",
   network: true, // verification calls the provider — skipped under --offline
   argv: (target) => ["filesystem", target, "--json", "--only-verified", "--no-update"],
+  // No `--fail` is passed, and "nothing verified" is empty output with exit 0.
+  report(_raw, exit) {
+    const failed = exitProblem(exit);
+    return failed ? { failed } : {};
+  },
   parse(raw): Finding[] {
     const out: Finding[] = [];
     for (const line of (raw || "").split("\n")) {

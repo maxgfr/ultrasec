@@ -2,6 +2,7 @@ import type { Finding } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding, firstCwe, cvesIn } from "./normalize.js";
 import { deriveSeverity } from "./cvss.js";
+import { exitProblem, hasKey, jsonReport } from "./report-check.js";
 
 // osv-scanner → dependency vulnerabilities (lockfile-driven). Deeply nested:
 // results[].packages[].vulnerabilities[]. Severity is not a label — derive it
@@ -15,6 +16,11 @@ export const osvScanner: ToolAdapter = {
   nothingToScan: {
     pattern: /No package sources found/,
     note: "no lockfile or manifest osv-scanner reads (checked the root and its subdirectories)",
+  },
+  // Exit 1 is "vulnerabilities found"; 127 is a scan that broke after writing JSON.
+  report(raw, exit) {
+    const failed = exitProblem(exit, [1]);
+    return failed ? { failed } : jsonReport(raw, hasKey("results"));
   },
   parse(raw): Finding[] {
     const data = JSON.parse(raw || "{}") as any;

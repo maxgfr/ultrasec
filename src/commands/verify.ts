@@ -34,8 +34,20 @@ export function runVerify(args: ParsedArgs): number {
   const all = flagBool(args, "all");
   const counts = worklistCounts(dossier, { all, surface });
   let items = buildWorklist(dossier, { all, surface });
-  const shards = Number(flagStr(args, "shards") ?? "0") || 0;
-  const shardIdx = Number(flagStr(args, "shard") ?? "0") || 0;
+  // An index past the last shard used to write an EMPTY worklist and exit 0: a
+  // worker given it reports "nothing to adjudicate" about findings nobody read.
+  const shardsFlag = flagStr(args, "shards");
+  const shardFlag = flagStr(args, "shard");
+  const shards = shardsFlag === undefined ? 0 : Number(shardsFlag);
+  const shardIdx = shardFlag === undefined ? 0 : Number(shardFlag);
+  if (shardsFlag !== undefined && (!Number.isInteger(shards) || shards < 1)) {
+    eprintln(`ultrasec verify: --shards must be a whole number of 1 or more (got "${shardsFlag}").`);
+    return 2;
+  }
+  if (shardFlag !== undefined && (!Number.isInteger(shardIdx) || shardIdx < 0 || shardIdx >= Math.max(shards, 1))) {
+    eprintln(`ultrasec verify: --shard must be between 0 and ${Math.max(shards, 1) - 1} for --shards ${Math.max(shards, 1)} (got "${shardFlag}").`);
+    return 2;
+  }
   if (shards > 1) items = shard(items, shards, shardIdx);
 
   // The MD brief (opt-in, `--md`) always reflects the FULL worklist; only the JSON todo is sharded.
@@ -107,6 +119,7 @@ function applyMode(run: string, dossier: ReturnType<typeof loadDossier>, applyPa
           reVerdicted: res.reVerdicted,
           noScenario: res.noScenario,
           lowered: res.lowered,
+          unknownGround: res.unknownGround,
           dropped: parsed.dropped,
         },
         null,
@@ -137,6 +150,13 @@ function applyMode(run: string, dossier: ReturnType<typeof loadDossier>, applyPa
       `  ${listCapped(
         `${res.lowered.length} severity(ies) lowered to the demonstrated impact`,
         res.lowered.map((l) => `${l.id} ${l.from} → ${l.to}`),
+      )}`,
+    );
+  if (res.unknownGround.length)
+    println(
+      `  ⚠ ${listCapped(
+        `${res.unknownGround.length} refutation(s) name no known ground, so none was recorded (brocard is one of ${BROCARDS.join(" | ")})`,
+        res.unknownGround.map((g) => `${g.id}: "${g.brocard}"`),
       )}`,
     );
   // A confirmation is a claim that someone can do something to someone. With no

@@ -10,6 +10,7 @@ import { surfaceOf, unadjudicatedCode } from "../surface.js";
 import type { Ledger } from "../council/ledger.js";
 import { badgeOf, pathLine, provTag, riskTag, tierTable } from "./report.js";
 import { headingSlug } from "./md-html.js";
+import { TOOLS } from "../tools/registry.js";
 
 // THE report: one Markdown file (or its HTML rendering) that carries the whole
 // audit, in the order a reader acts on it.
@@ -121,8 +122,22 @@ export function reportStatus(d: Dossier, grounding?: AuditReportOptions["groundi
 export function statusLine(d: Dossier, s: ReportStatus): string {
   const n = (st: Finding["status"]) => d.findings.filter((f) => f.status === st).length;
   const tally = `${n("confirmed")} confirmed · ${n("needs-human")} needs human · ${n("open")} undecided · ${n("dismissed")} dismissed`;
-  if (s.draft) return `DRAFT — ${s.reasons.join("; ")} (${tally})`;
-  return `${s.grounded ? "adjudicated & grounded" : "adjudicated (citations not checked — the audited tree is not here)"} — ${tally}`;
+  const gap = scannerGap(d);
+  const missing = gap ? ` · ${gap}` : "";
+  if (s.draft) return `DRAFT — ${s.reasons.join("; ")} (${tally})${missing}`;
+  return `${s.grounded ? "adjudicated & grounded" : "adjudicated (citations not checked — the audited tree is not here)"} — ${tally}${missing}`;
+}
+
+/**
+ * What the scanners did not cover, for the status line and the summary — the two
+ * places that get quoted. Section 10 already said it, seven screens further down.
+ */
+export function scannerGap(d: Dossier): string | undefined {
+  const st = d.manifest.toolStatus ?? [];
+  const failed = st.filter((s) => s.status === "failed").map((s) => s.name);
+  if (failed.length) return `${failed.length} scanner(s) FAILED (${failed.join(", ")}): what they check was not checked`;
+  if (!d.manifest.toolsRun.length) return "no external scanner ran: known CVEs, committed secrets and IaC were not scanned by a dedicated tool";
+  return undefined;
 }
 
 // ── Small helpers ───────────────────────────────────────────────────────────
@@ -238,7 +253,7 @@ export function renderAuditReport(d: Dossier, opts: AuditReportOptions = {}): st
     `\`${d.manifest.repo}\` · ultrasec ${d.manifest.version} · ${d.findings.length} candidate(s) · ${opts.grounding ? (opts.grounding.ok ? "citations resolve" : "**citations DO NOT resolve**") : "citations not checked"}`,
     "",
   );
-  L.push(`**Status:** ${status.draft ? "⚠️ " : "✅ "}${statusLine(d, status)}`, "");
+  L.push(`**Status:** ${status.draft || scannerGap(d) ? "⚠️ " : "✅ "}${statusLine(d, status)}`, "");
   if (status.draft) L.push(...draftBanner(status));
   L.push(
     `**Contents:** ${SECTIONS.filter((s) => s !== "Annex D — Revalidation table" || (opts.full && ctx.revalidated.length))
@@ -270,6 +285,7 @@ export function renderAuditReport(d: Dossier, opts: AuditReportOptions = {}): st
 }
 
 interface Ctx {
+  d: Dossier;
   full: boolean;
   narrative?: Narrative;
   rem: Map<string, Remediation>;
@@ -291,6 +307,7 @@ function makeContext(d: Dossier, opts: AuditReportOptions): Ctx {
   const ws = workspacesOf(d);
   const live = d.findings.filter((f) => f.status === "confirmed" || f.status === "needs-human");
   return {
+    d,
     full: !!opts.full,
     narrative: opts.narrative,
     rem: remediationMap(opts.narrative),
@@ -657,11 +674,27 @@ function decidedCards(fs: readonly Finding[], ctx: Ctx): string[] {
   return L;
 }
 
+/**
+ * What an empty section is worth: "none found" only when a scanner of that kind
+ * completed. Otherwise it is "not checked", which is the opposite news.
+ */
+function noneFound(d: Dossier, kind: "dep" | "secret" | "config", none: string, builtin?: string): string {
+  const names = new Set(["trivy", ...TOOLS.filter((t) => t.category === kind && t.name !== "syft").map((t) => t.name)]);
+  const st = (d.manifest.toolStatus ?? []).filter((s) => names.has(s.name));
+  if (st.some((s) => s.status === "ran" || s.status === "empty") || d.manifest.toolsRun.some((n) => names.has(n))) return `_${none}_`;
+  const failed = st.filter((s) => s.status === "failed").map((s) => s.name);
+  const why = failed.length ? `${failed.join(", ")} failed` : "none ran";
+  return `**Not checked** — no dedicated scanner completed (${why}).${builtin ? ` ${builtin}` : ""} An empty section here is not a clean result.`;
+}
+
 function secretsSection(ctx: Ctx): string[] {
   const L = [`## ${SECTIONS[5]}`, ""];
   const dismissed = ctx.dismissed.filter((f) => f.category === "secret");
   if (!ctx.secrets.length) {
-    L.push(`_No live secret finding._${dismissed.length ? ` ${dismissed.length} dismissed (annex A).` : ""}`, "");
+    L.push(
+      `${noneFound(ctx.d, "secret", "No live secret finding.", "The engine itself only looks for passwords inside connection strings.")}${dismissed.length ? ` ${dismissed.length} dismissed (annex A).` : ""}`,
+      "",
+    );
   } else {
     L.push(`Values are never printed here — locations only; the engine masks what it quotes. One row per detector class.`, "");
     L.push(...classTable(ctx.secrets, ctx, true));
@@ -682,7 +715,15 @@ function historyNote(ctx: Ctx): string {
 function cicdSection(ctx: Ctx): string[] {
   const L = [`## ${SECTIONS[6]}`, ""];
   if (!ctx.config.length) {
-    L.push(`_No live CI/CD, IaC or configuration finding._`, "");
+    L.push(
+      noneFound(
+        ctx.d,
+        "config",
+        "No live CI/CD, IaC or configuration finding.",
+        "The engine's own checks (agent workflows, web config, common cloud mistakes) found nothing.",
+      ),
+      "",
+    );
     return L;
   }
   L.push(`Workflows, infrastructure-as-code and security configuration — read as a diff, one row per class.`, "");
@@ -698,7 +739,7 @@ function dependencySection(ctx: Ctx): string[] {
   const rows = groupAdvisoriesByPackage(ctx.deps);
   const dismissed = ctx.dismissed.filter((f) => surfaceOf(f) === "deps").length;
   if (!rows.length) {
-    L.push(`_No live dependency advisory._${dismissed ? ` ${dismissed} dismissed.` : ""}`, "");
+    L.push(`${noneFound(ctx.d, "dep", "No live dependency advisory.")}${dismissed ? ` ${dismissed} dismissed.` : ""}`, "");
     return L;
   }
   const ws = (r: PackageRow) => [...new Set(r.locations.map((l) => ctx.areaOfFile(l.file)))].sort(byStr);

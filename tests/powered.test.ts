@@ -66,6 +66,17 @@ describe("CliAgentRunner — drives an argv-only CLI, verifies output", () => {
   });
 });
 
+describe("CliAgentRunner — an answer left by an earlier run", () => {
+  it("is not this run's answer when the CLI exits 0 without writing", () => {
+    const out = join(tmpRun(), "verdicts.json");
+    writeFileSync(out, '[{"id":"old","verdict":"refuted"}]');
+    const spawn: SpawnFn = () => ({ status: 0, stderr: "" });
+    const r = new CliAgentRunner("mytool -p {prompt}", spawn).fill({ stage: "verify", run: tmpRun(), worklist: "w", outPath: out, instruction: "x" });
+    expect(r.ok).toBe(false);
+    expect(r.stderr).toMatch(/earlier run/);
+  });
+});
+
 describe("reconcileCrossCheck", () => {
   const f = (id: string, severity: Finding["severity"], status: Finding["status"]): Finding => ({
     id,

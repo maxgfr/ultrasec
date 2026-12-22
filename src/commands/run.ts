@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { flagStr, flagBool, listFlag, numFlag, println, eprintln, type ParsedArgs, listCapped } from "../util.js";
 import { wantsMdTwin } from "../stage.js";
+import { outDirProblem } from "../runlayout.js";
 import { CliAgentRunner, poweredNotice, resolveTemplate } from "../powered/agent.js";
 import { runPipeline, ALL_STAGES, type StageName, type PipelineOptions } from "../powered/pipeline.js";
 
@@ -19,6 +20,12 @@ export function runRun(args: ParsedArgs): number {
   const run = resolve(flagStr(args, "out") ?? ".ultrasec");
   const powered = flagBool(args, "powered");
   const noScan = flagBool(args, "no-scan");
+
+  const outProblem = noScan ? undefined : outDirProblem(repo, run);
+  if (outProblem) {
+    eprintln(`ultrasec run: ${outProblem}`);
+    return 2;
+  }
 
   // Stage selection: keep ALL_STAGES' canonical order, filtered to --stages if given.
   const requested = listFlag(args, "stages");

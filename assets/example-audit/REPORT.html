@@ -39,7 +39,7 @@ hr{border:0;border-top:1px solid var(--rule);margin:32px 0}
 <main>
 <h1 id="security-audit-report">Security audit report</h1>
 <p><code>examples/vuln-express</code> · ultrasec 0.0.0-development · 4 candidate(s) · citations resolve</p>
-<p><strong>Status:</strong> ✅ adjudicated &amp; grounded — 2 confirmed · 1 needs human · 0 undecided · 1 dismissed</p>
+<p><strong>Status:</strong> ⚠️ adjudicated &amp; grounded — 2 confirmed · 1 needs human · 0 undecided · 1 dismissed · no external scanner ran: known CVEs, committed secrets and IaC were not scanned by a dedicated tool</p>
 <p><strong>Contents:</strong> <a href="#1-executive-summary">1. Executive summary</a> · <a href="#2-dashboard">2. Dashboard</a> · <a href="#3-attack-chains">3. Attack chains</a> · <a href="#4-follow-up-vs-previous-audit">4. Follow-up vs previous audit</a> · <a href="#5-detailed-findings">5. Detailed findings</a> · <a href="#6-secrets--history">6. Secrets &amp; history</a> · <a href="#7-cicd--infrastructure-exposure">7. CI/CD &amp; infrastructure exposure</a> · <a href="#8-dependencies">8. Dependencies</a> · <a href="#9-hardening-notes">9. Hardening notes</a> · <a href="#10-coverage--limits">10. Coverage &amp; limits</a> · <a href="#11-remediation-plan">11. Remediation plan</a> · <a href="#annex-a--dismissed-candidates">Annex A — Dismissed candidates</a> · <a href="#annex-b--needs-human-review">Annex B — Needs human review</a> · <a href="#annex-c--engines--usage">Annex C — Engines &amp; usage</a></p>
 <h2 id="1-executive-summary">1. Executive summary</h2>
 <p><em>AI-authored — verify against the cited findings before acting.</em></p>
@@ -80,7 +80,7 @@ hr{border:0;border-top:1px solid var(--rule);margin:32px 0}
 <span class="add">+ return sqlite.query(&quot;SELECT * FROM users WHERE id = ?&quot;, [id]);</span></code></pre>
 <ul><li><strong>Notes:</strong> Verdict (supported): req.query.id is concatenated into SQL at db.js:5 and reaches sqlite.query() with no parameter array. The parameterized sibling getUserSafe (db.js:11) is NOT on this path. · Revalidation (still-valid): db.js:6 is unchanged at HEAD, and the concatenation it consumes is still at db.js:5. · risk 48</li><li><strong>Evidence:</strong> Cross-file candidate: http input at src/server.js:10 may reach the sql sink query() at src/db.js:6 through 2 hop(s). Tainted data concatenated into a SQL statement. Verify it isn't a parameterized/prepared query. Heuristic — verify the data actually reaches the sink unsanitized before trusting it.</li></ul>
 <h2 id="6-secrets--history">6. Secrets &amp; history</h2>
-<p><em>No live secret finding.</em></p>
+<p><strong>Not checked</strong> — no dedicated scanner completed (none ran). The engine itself only looks for passwords inside connection strings. An empty section here is not a clean result.</p>
 <h2 id="7-cicd--infrastructure-exposure">7. CI/CD &amp; infrastructure exposure</h2>
 <p>Workflows, infrastructure-as-code and security configuration — read as a diff, one row per class.</p>
 <div class="tw"><table><thead><tr><th>priority</th><th>worst</th><th>class</th><th>verdicts</th><th>where</th></tr></thead><tbody><tr><td>P2</td><td>🟩 LOW</td><td>Web misconfig — No security-headers middleware where the app is built</td><td>1 needs-human</td><td><code>src/server.js:5</code></td></tr></tbody></table></div>
@@ -88,7 +88,7 @@ hr{border:0;border-top:1px solid var(--rule);margin:32px 0}
 <p><code>698ed561f7dd</code> · area <code>src</code> · CWE-693 · OWASP A05 Security misconfiguration · priority <strong>P2</strong> · effort — · needs-human (partial) · found by ultrasec</p>
 <ul><li><strong>Where:</strong> <code>src/server.js:5</code></li><li><strong>Attacker scenario:</strong> <em>not established — that is why it needs a human (see notes).</em></li><li><strong>Notes:</strong> Verdict (partial): server.js:5 builds the Express app and registers no helmet()/security-headers middleware, so responses carry no CSP, HSTS or X-Frame-Options. Real, but a hardening gap rather than an exploit on its own: what it costs depends on whether a reverse proxy in front sets these headers, which the repo cannot show. · risk 15</li><li><strong>Evidence:</strong> The file constructs the application and registers no <code>helmet()</code> / <code>secureHeaders()</code> / equivalent. Without it the responses carry no CSP, HSTS, X-Frame-Options or X-Content-Type-Options. Register it first, before any route — unless a reverse proxy in front sets these headers, which is the thing to c…</li></ul>
 <h2 id="8-dependencies">8. Dependencies</h2>
-<p><em>No live dependency advisory.</em></p>
+<p><strong>Not checked</strong> — no dedicated scanner completed (none ran). An empty section here is not a clean result.</p>
 <h2 id="9-hardening-notes">9. Hardening notes</h2>
 <p><em>AI-authored — verify against the cited findings before acting. Defense in depth — <strong>not</strong> findings, excluded from every count.</em></p>
 <p><strong>What the codebase does well:</strong> The data layer already knows how to do this correctly — db.getUserSafe (src/db.js:11) uses a <code>?</code> placeholder with a parameter array, so the parameterized path exists and is the one to standardize on. The two findings below are deviations from it, not a missing capability.</p>

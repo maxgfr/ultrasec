@@ -2,6 +2,7 @@ import type { Finding } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding, normalizeSeverity } from "./normalize.js";
 import { stageTrackedFiles } from "./snapshot.js";
+import { jsonReport, notAnalysed } from "./report-check.js";
 
 // checkov → IaC / misconfig with a CROSS-RESOURCE graph (Terraform, CloudFormation,
 // Kubernetes, Dockerfile, Helm, ARM…). It catches relationship policies trivy's
@@ -20,6 +21,15 @@ export const checkov: ToolAdapter = {
   dockerImage: "bridgecrew/checkov:latest",
   stage: (repo) => stageTrackedFiles(repo),
   argv: (target) => ["-d", target, "-o", "json", "--compact", "--quiet", "--soft-fail"],
+  report(raw) {
+    // One block per framework, or a bare `{passed: 0, …}` tally when there is no IaC.
+    const isBlock = (b: any) => Boolean(b) && typeof b === "object" && ("results" in b || "summary" in b || "passed" in b);
+    const base = jsonReport(raw, (v) => (Array.isArray(v) ? v.every(isBlock) : isBlock(v)));
+    if (base.failed) return base;
+    const errors = [JSON.parse(raw)].flat().flatMap((b: any) => b.results?.parsing_errors ?? []);
+    const degraded = notAnalysed(errors.length, "file(s) checkov could not parse", errors[0] && String(errors[0]));
+    return degraded ? { degraded } : {};
+  },
   parse(raw): Finding[] {
     const data = JSON.parse(raw || "{}") as any;
     const blocks: any[] = Array.isArray(data) ? data : [data];

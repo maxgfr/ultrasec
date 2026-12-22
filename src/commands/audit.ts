@@ -4,6 +4,7 @@ import { enginePath, flagBool, flagStr, isScannableDir, listFlag, println, eprin
 import { runScan } from "./scan.js";
 import { runCouncil } from "./council.js";
 import { cleanRunDir } from "./clean.js";
+import { outDirProblem } from "../runlayout.js";
 import { CliAgentRunner, poweredNotice, resolveTemplate } from "../powered/agent.js";
 import { runPipeline, ALL_STAGES, type PipelineOptions, type StageName } from "../powered/pipeline.js";
 import { loadDossier } from "../store.js";
@@ -82,6 +83,8 @@ export async function runAudit(args: ParsedArgs): Promise<number> {
   };
 
   if (!isScannableDir(repo)) return fail(`--repo '${repo}' is not a directory. Aborting — an unscannable path must not report a clean audit.`);
+  const outProblem = outDirProblem(repo, run);
+  if (outProblem) return fail(outProblem);
   const { powered, agent } = poweredAgent(args);
   if (powered && !agent)
     return fail(`--powered needs the agent CLI to drive: \`--powered "<cli> … {prompt}"\` (its keys live in that CLI, never in ultrasec).`);

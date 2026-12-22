@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scanRepo } from "../src/scan.js";
 import { buildGraph } from "../src/graph.js";
@@ -15,12 +17,15 @@ describe("enumerateSinkCandidates (orphan-sink recall)", () => {
   const taint = enumerateTaint(scan, graph).findings;
 
   it("emits a dangerous sink with no source-reachable taint path as a low-confidence sast candidate", () => {
-    const { findings } = enumerateSinkCandidates(scan, taint);
-    // db.js:11 is getUserSafe's parameterized query() — a real SQL sink the
-    // source-gated taint BFS never connects to a source, so it yields zero taint
-    // findings today. The orphan-sink layer must surface it for adjudication.
-    const orphan = findings.find((f) => f.sink!.file === "src/db.js" && f.sink!.line === 11);
-    expect(orphan, "expected an orphan sink candidate at db.js:11").toBeTruthy();
+    // A statement built from a value no source reaches: zero taint findings, so
+    // the orphan-sink layer must surface it for adjudication.
+    const dir = mkdtempSync(join(tmpdir(), "ultrasec-orphan-"));
+    writeFileSync(
+      join(dir, "db.js"),
+      'const db = require("./sqlite");\nfunction list(where) {\n  return db.query("SELECT * FROM users WHERE " + where);\n}\nmodule.exports = { list };\n',
+    );
+    const orphan = enumerateSinkCandidates(scanRepo(dir), []).findings.find((f) => f.sink!.file === "db.js" && f.sink!.line === 3);
+    expect(orphan, "expected an orphan sink candidate at db.js:3").toBeTruthy();
     expect(orphan!.category).toBe("sast");
     expect(orphan!.confidence).toBe("low");
     expect(orphan!.status).toBe("open");
@@ -30,6 +35,13 @@ describe("enumerateSinkCandidates (orphan-sink recall)", () => {
     // it is a sink-only candidate — no proven source→sink path
     expect(orphan!.path).toBeUndefined();
     expect(orphan!.source).toBeUndefined();
+  });
+
+  it("does not emit a constant, parameterized statement: there is nothing to inject into", () => {
+    // db.js:11 is getUserSafe's `query("… WHERE id = ?", [id])`, which the fixture
+    // itself labels "must NOT be flagged". The recall layer used to report it.
+    const { findings } = enumerateSinkCandidates(scan, taint);
+    expect(findings.filter((f) => f.sink!.file === "src/db.js" && f.sink!.line === 11)).toEqual([]);
   });
 
   it("does NOT re-emit a sink already covered by a taint finding", () => {

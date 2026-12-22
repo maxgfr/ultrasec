@@ -1,6 +1,7 @@
 import type { Finding } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { parseSarif } from "./sarif.js";
+import { hasKey, jsonReport } from "./report-check.js";
 
 // Kingfisher → secret scanner with offline, checksum-aware + entropy + language-
 // aware pre-filtering (fewer false positives than pure regex) and 950+ rules over
@@ -13,5 +14,6 @@ export const kingfisher: ToolAdapter = {
   cacheable: true,
   category: "secret",
   argv: (target) => ["scan", target, "--format", "sarif", "--no-validate"],
+  report: (raw) => jsonReport(raw, hasKey("runs")),
   parse: (raw): Finding[] => parseSarif(raw, { tool: "kingfisher", category: "secret", defaultCwe: "CWE-798", defaultSeverity: "high" }),
 };

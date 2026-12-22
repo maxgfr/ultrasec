@@ -2,7 +2,7 @@
 
 `examples/vuln-express` · ultrasec 0.0.0-development · 4 candidate(s) · citations resolve
 
-**Status:** ✅ adjudicated & grounded — 2 confirmed · 1 needs human · 0 undecided · 1 dismissed
+**Status:** ⚠️ adjudicated & grounded — 2 confirmed · 1 needs human · 0 undecided · 1 dismissed · no external scanner ran: known CVEs, committed secrets and IaC were not scanned by a dedicated tool
 
 **Contents:** [1. Executive summary](#1-executive-summary) · [2. Dashboard](#2-dashboard) · [3. Attack chains](#3-attack-chains) · [4. Follow-up vs previous audit](#4-follow-up-vs-previous-audit) · [5. Detailed findings](#5-detailed-findings) · [6. Secrets & history](#6-secrets--history) · [7. CI/CD & infrastructure exposure](#7-cicd--infrastructure-exposure) · [8. Dependencies](#8-dependencies) · [9. Hardening notes](#9-hardening-notes) · [10. Coverage & limits](#10-coverage--limits) · [11. Remediation plan](#11-remediation-plan) · [Annex A — Dismissed candidates](#annex-a--dismissed-candidates) · [Annex B — Needs human review](#annex-b--needs-human-review) · [Annex C — Engines & usage](#annex-c--engines--usage)
 
@@ -110,7 +110,7 @@ Confirmed and needs-human findings in this repository's own code, by severity th
 
 ## 6. Secrets & history
 
-_No live secret finding._
+**Not checked** — no dedicated scanner completed (none ran). The engine itself only looks for passwords inside connection strings. An empty section here is not a clean result.
 
 ## 7. CI/CD & infrastructure exposure
 
@@ -131,7 +131,7 @@ Workflows, infrastructure-as-code and security configuration — read as a diff,
 
 ## 8. Dependencies
 
-_No live dependency advisory._
+**Not checked** — no dedicated scanner completed (none ran). An empty section here is not a clean result.
 
 ## 9. Hardening notes
 

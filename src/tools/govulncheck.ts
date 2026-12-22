@@ -1,6 +1,7 @@
 import type { Finding } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding, parseJsonStream, cvesIn } from "./normalize.js";
+import { exitProblem } from "./report-check.js";
 
 // govulncheck → reachability-aware Go vulnerabilities. Output is a STREAM of
 // concatenated JSON objects, each holding one of {config,progress,osv,finding}.
@@ -11,6 +12,13 @@ export const govulncheck: ToolAdapter = {
   category: "dep",
   streaming: true,
   argv: () => ["-json", "./..."],
+  // `-json` exits 0 with or without findings. It prints its config line BEFORE
+  // loading the packages, so a module that does not build still leaves output.
+  report(raw, exit) {
+    const failed = exitProblem(exit);
+    if (failed) return { failed };
+    return parseJsonStream(raw).some((m: any) => m?.config) ? {} : { failed: "no govulncheck report on stdout" };
+  },
   parse(raw): Finding[] {
     const msgs = parseJsonStream(raw) as any[];
     const osvById = new Map<string, any>();

@@ -93,7 +93,12 @@ function sinkKindsAt(fileScan: RepoScan["files"][number], spec: LangSpec, lines:
   const cached = sinkIndexCache.get(fileScan);
   if (cached) return cached;
   const index = new Map<number, Set<string>>();
-  const hits = [...findSinks(spec, fileScan.calls ?? [], undefined, fileScan.imports, undefined, lines), ...findTextSinks(spec, lines.join("\n"))];
+  // `keepConstant`: a parameterized query is no finding, and it is exactly the
+  // sanitizer this index is asked about.
+  const hits = [
+    ...findSinks(spec, fileScan.calls ?? [], undefined, fileScan.imports, undefined, lines, { keepConstant: true }),
+    ...findTextSinks(spec, lines.join("\n")),
+  ];
   for (const h of hits) {
     let set = index.get(h.line);
     if (!set) index.set(h.line, (set = new Set()));
@@ -258,7 +263,7 @@ export function buildContextScaffold(repo: string, scan: RepoScan, surface: Atta
 /**
  * What CONTEXT.md should cover, one line per section — printed by `context` (the
  * JSON scaffold carries the data, this carries the ask) and repeated in the
- * opt-in CONTEXT.todo.md brief. Full guidance: references/context-playbook.md.
+ * opt-in CONTEXT.todo.md brief. Full guidance: references/stages.md.
  */
 export const CONTEXT_OUTLINE: readonly string[] = [
   "what the app does and who its users are",
@@ -267,7 +272,7 @@ export const CONTEXT_OUTLINE: readonly string[] = [
   "framework protections already in place (ORM parameterization, auto-escaping, CSRF…)",
   "known-safe sinks / accepted risks",
   "`Exposure: internet-facing|internal|build-time` and `Criticality: crown-jewel|standard|peripheral` (the risk score reads them)",
-  "threat model — STRIDE per trust boundary, LINDDUN for personal data (references/threat-modeling.md)",
+  "threat model — STRIDE per trust boundary, LINDDUN for personal data (references/stages.md)",
 ];
 
 /** The CONTEXT.todo.md brief: the scaffold + an outline the agent fills into CONTEXT.md. */
@@ -327,7 +332,7 @@ export function renderContextScaffoldMd(repo: string, run: string, s: ContextSca
   L.push(`   Repudiation / Information disclosure / Denial of service / Elevation of privilege you`);
   L.push(`   actually care about, and which you have accepted. For personal data add LINDDUN`);
   L.push(`   (Linking, Identifying, Non-repudiation, Detecting, Data disclosure, Unawareness,`);
-  L.push(`   Non-compliance). See references/threat-modeling.md — this is what stops the hunt`);
+  L.push(`   Non-compliance). See references/stages.md — this is what stops the hunt`);
   L.push(`   being a checklist walk.`);
   L.push("");
   return L.join("\n") + "\n";

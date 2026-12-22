@@ -6,7 +6,7 @@ import type { Severity } from "../types.js";
 // nature (every hit is one attacker-controlled HTTP request/UA/line, not a
 // reviewed code path) so these regexes stay deliberately CONSERVATIVE —
 // precision over recall. A hit is a candidate for the AI to triage, never a
-// verdict (see the log-forensics playbook).
+// verdict (see references/other-modes.md).
 
 export type SignatureFamily = "sqli" | "xss" | "traversal" | "cmdinj" | "probe-path";
 

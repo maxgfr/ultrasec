@@ -82,7 +82,7 @@ On \`refuted\`, name the ground in the item's \`brocard\` field — one of:
 A prose \`note\` is not a ground: \`check --semantic\` reads \`brocard\`, and a
 carefully-argued note in the wrong field still reports as an unargued dismissal.
 Not proving something is not disproving it: a refutation you cannot name a ground for
-is \`unsupported\`. See references/dismissal-brocards.md.
+is \`unsupported\`. See references/adjudication.md.
 
 ## a — [high] finding a
 - CWE-89 · taint
@@ -130,7 +130,7 @@ On \`refuted\`, name the ground in the item's \`brocard\` field — one of:
 A prose \`note\` is not a ground: \`check --semantic\` reads \`brocard\`, and a
 carefully-argued note in the wrong field still reports as an unargued dismissal.
 Not proving something is not disproving it: a refutation you cannot name a ground for
-is \`unsupported\`. See references/dismissal-brocards.md.
+is \`unsupported\`. See references/adjudication.md.
 
 ## a — [high] finding a
 - CWE-89 · taint

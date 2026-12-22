@@ -1,6 +1,7 @@
 import type { Finding } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding, normalizeSeverity, firstCwe, cvesIn } from "./normalize.js";
+import { exitProblem, hasKey, jsonReport } from "./report-check.js";
 
 // Trivy `fs` scan → dependency CVEs, secrets, and IaC/misconfig. One physical
 // file can appear in several Result blocks; the file path lives on the parent
@@ -10,6 +11,10 @@ export const trivy: ToolAdapter = {
   category: "dep",
   dockerImage: "ghcr.io/aquasecurity/trivy:latest",
   argv: (target) => ["fs", "--scanners", "vuln,secret,misconfig", "--format", "json", "--quiet", target],
+  report(raw, exit) {
+    const failed = exitProblem(exit);
+    return failed ? { failed } : jsonReport(raw, hasKey("SchemaVersion", "Results"));
+  },
   parse(raw): Finding[] {
     const data = JSON.parse(raw || "{}") as any;
     const out: Finding[] = [];

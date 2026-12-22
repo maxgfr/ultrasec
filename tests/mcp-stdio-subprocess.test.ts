@@ -145,7 +145,7 @@ describe("the bundled MCP server over stdio", () => {
 
     const uris = msgs.find((m) => m.id === 2).result.resources.map((r: { uri: string }) => r.uri);
     expect(uris).toContain("skill://SKILL.md");
-    expect(uris).toContain("skill://references/attack-classes.md");
+    expect(uris).toContain("skill://references/hunting.md");
 
     expect(msgs.find((m) => m.id === 3).result.prompts.map((p: { name: string }) => p.name)).toEqual(["audit_repo", "judge_finding", "write_narrative"]);
 

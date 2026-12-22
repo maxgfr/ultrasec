@@ -2,6 +2,7 @@ import type { Finding, Severity } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding, normalizeSeverity } from "./normalize.js";
 import { deriveSeverity } from "./cvss.js";
+import { exitProblem, hasKey, jsonReport } from "./report-check.js";
 
 // grype → Anchore SBOM-based dependency vulnerability scanner (pairs with syft;
 // also scans a plain directory when no SBOM was generated this run). Severity
@@ -24,6 +25,10 @@ export const grype: ToolAdapter = {
   // Prefer the SBOM generated this run (faster, no re-walk of the tree) when one
   // exists; otherwise fall back to scanning the repo directory directly.
   argv: (target, ctx) => (ctx?.sbom ? [`sbom:${ctx.sbom}`, "-o", "json", "-q"] : [`dir:${target}`, "-o", "json", "-q"]),
+  report(raw, exit) {
+    const failed = exitProblem(exit);
+    return failed ? { failed } : jsonReport(raw, hasKey("matches"));
+  },
   parse(raw): Finding[] {
     let data: any;
     try {

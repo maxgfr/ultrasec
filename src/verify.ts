@@ -66,6 +66,8 @@ export interface VerdictInput {
   exploitPath?: string;
   /** Named ground for a refutation (see BROCARDS). Ignored on other verdicts. */
   brocard?: Brocard;
+  /** A ground that is not one of `BROCARDS`, kept so the fold can name it. */
+  unknownBrocard?: string;
   /** The impact the adjudicator actually demonstrated, on a `supported` verdict.
    *  It can only LOWER the engine's severity — see `applyVerdicts`. */
   severity?: Severity;
@@ -243,7 +245,7 @@ export function renderWorklistMd(items: VerifyItem[], context?: string, counts?:
   L.push(`A prose \`note\` is not a ground: \`check --semantic\` reads \`brocard\`, and a`);
   L.push(`carefully-argued note in the wrong field still reports as an unargued dismissal.`);
   L.push(`Not proving something is not disproving it: a refutation you cannot name a ground for`);
-  L.push(`is \`unsupported\`. See references/dismissal-brocards.md.`);
+  L.push(`is \`unsupported\`. See references/adjudication.md.`);
   L.push("");
   // Project context (presence-gated): the agent-authored CONTEXT.md frames every
   // judgment below. Absent CONTEXT.md ⇒ omitted (output byte-identical to today).
@@ -296,6 +298,8 @@ export interface ApplyResult {
   noScenario: string[];
   /** Confirmed findings whose severity the verdict lowered to the demonstrated impact. */
   lowered: { id: string; from: Severity; to: Severity }[];
+  /** Refutations whose `brocard` is not a known ground; the verdict folded, the ground did not. */
+  unknownGround: { id: string; brocard: string }[];
 }
 
 /** Critical/high — the tier the conservative policy refuses to auto-dismiss on
@@ -336,6 +340,7 @@ export function applyVerdicts(dossier: Dossier, verdicts: VerdictInput[]): Apply
   const reVerdicted: ApplyResult["reVerdicted"] = [];
   const noScenario: string[] = [];
   const lowered: ApplyResult["lowered"] = [];
+  const unknownGround: ApplyResult["unknownGround"] = [];
 
   const findings = dossier.findings.map((f) => {
     const v = byId.get(f.id);
@@ -360,6 +365,7 @@ export function applyVerdicts(dossier: Dossier, verdicts: VerdictInput[]): Apply
     if (v.exploitPath) next.exploitPath = redactSecrets(v.exploitPath);
     // Only meaningful on a refutation: it names the ground the dismissal stands on.
     if (v.brocard && v.verdict === "refuted") next.brocard = v.brocard;
+    if (v.unknownBrocard && v.verdict === "refuted") unknownGround.push({ id: f.id, brocard: v.unknownBrocard });
     if (v.verdict === "supported" && !v.exploitPath?.trim() && !f.exploitPath) noScenario.push(f.id);
     // Severity never exceeds the impact demonstrated. A verdict may LOWER it on a
     // confirmation, never raise it, and never touch a needs-human: `isHigh` is
@@ -377,7 +383,7 @@ export function applyVerdicts(dossier: Dossier, verdicts: VerdictInput[]): Apply
   reVerdicted.sort((a, b) => byStr(a.id, b.id));
   noScenario.sort(byStr);
   lowered.sort((a, b) => byStr(a.id, b.id));
-  return { findings, applied, confirmed, dismissed, needsHuman, keptForHuman, ignored, reVerdicted, noScenario, lowered };
+  return { findings, applied, confirmed, dismissed, needsHuman, keptForHuman, ignored, reVerdicted, noScenario, lowered, unknownGround };
 }
 
 /**
@@ -396,9 +402,10 @@ export function parseVerdicts(raw: string): ParseResult<VerdictInput> {
       verdict: verdict as Verdict,
       note: v.note as string | undefined,
       exploitPath: v.exploitPath as string | undefined,
-      // Unrecognized names are dropped rather than rejected: a mistyped ground
-      // must not cost the whole fold, and the missing-ground report will show it.
+      // An unrecognized name does not cost the fold, but it is reported: dropped
+      // in silence, the ground looked recorded until `check` said otherwise.
       brocard: (BROCARDS as readonly string[]).includes(v.brocard as string) ? (v.brocard as Brocard) : undefined,
+      unknownBrocard: typeof v.brocard === "string" && v.brocard && !(BROCARDS as readonly string[]).includes(v.brocard) ? v.brocard : undefined,
       // Same leniency: an unknown severity is dropped, leaving the engine's.
       severity: (SEVERITIES as readonly string[]).includes(v.severity as string) ? (v.severity as Severity) : undefined,
     }),

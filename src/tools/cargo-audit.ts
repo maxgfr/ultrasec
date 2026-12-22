@@ -5,6 +5,7 @@ import type { Finding } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding } from "./normalize.js";
 import { deriveSeverity } from "./cvss.js";
+import { hasKey, jsonReport } from "./report-check.js";
 
 // cargo-audit → RustSec advisories for Cargo.lock. Runs in the repo cwd. No
 // severity label (derive from advisory.cvss vector, often null) and no CWE.
@@ -18,6 +19,7 @@ export const cargoAudit: ToolAdapter = {
   applicable: (repo) => (findManifestDirs(repo, CARGO_LOCKFILES).length ? null : "no Cargo.lock (checked the root and its subdirectories)"),
   workspaces: (repo) => findManifestDirs(repo, CARGO_LOCKFILES),
   argv: () => ["audit", "--format", "json"],
+  report: (raw) => jsonReport(raw, hasKey("vulnerabilities")),
   parse(raw, _repo, ctx): Finding[] {
     // Prefix here, not after the fact: makeToolFinding derives the finding id from
     // this path, so a later re-anchor would collide two workspaces onto one id.

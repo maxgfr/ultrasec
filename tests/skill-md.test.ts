@@ -97,104 +97,38 @@ describe("SKILL.md is installable by the `skills` CLI", () => {
     expect(VERSION).toBe(pkg.version);
   });
 
-  // SKILL.md is loaded on EVERY invocation of the skill; references/ are loaded on
-  // demand. Words that live here are paid for whether or not the run needs them, so
-  // the body carries routing + the irreducible rules and the method goes to a
-  // reference. Raising this cap is a real cost — log the reason when you do.
-  //
-  //   3183 -> 2400: `## The script` (148 lines duplicating `--help`) became a cheat
-  //                 sheet + references/commands.md; six new references absorbed the
-  //                 depth. Room was made for the run-health check, the symptom table,
-  //                 Common mistakes / Do not, and the References index.
-  //   2400 -> 2470: the body was sitting exactly at the cap, so the privacy dimension
-  //                 could not be routed at all. Bought: the personal-data pointer in
-  //                 rule 4 + the References index (the method itself is a reference,
-  //                 not body), and three cheat-sheet lines for --report/--no-journal,
-  //                 --strict and --no-env-sources. Routing, which is what the body is for.
-  //   2470 -> 2760: four new judgment stages landed at once — `variants` (hunt the other
-  //                 instances of a confirmed root cause), `assumptions` (what each function
-  //                 trusts that nothing enforces), `coverage` (the ASVS map, so a short
-  //                 report cannot read as "nothing there"), plus the agentic-CI and
-  //                 sharp-edges lenses and the named grounds for a dismissal. A stage the
-  //                 body never mentions is a stage nobody runs, so each bought exactly a
-  //                 cheat-sheet line, a workflow step and a References entry — ~60 words
-  //                 apiece. Every method stayed in references/. Do not spend the rest on prose.
-  //   2760 -> 2820: the web-security expansion — the `access-control` investigate lens
-  //                 (IDOR/BOLA/BFLA), pluggable `coverage --standard` packs (OWASP Top 10 /
-  //                 API Top 10 / MASVS / CWE Top 25), and the isolated dynamic `probe`
-  //                 command. A command the body never names is a command nobody runs, so
-  //                 each bought a cheat-sheet line + a References entry; the web-misconfig
-  //                 and auth-token detectors run under `scan` and are documented in
-  //                 references/catalog.md, not the body. Methods stayed in references/.
-  //   2820 -> 2860: closing the reverse-skill coverage gaps — the `route` command (triage
-  //                 out-of-scope targets → external toolkit) and `logs --sigma` (SIEM
-  //                 detection pack). Each bought a cheat-sheet line; `route` also a References
-  //                 entry (route-playbook.md). The cloud/K8s detector runs under `scan` and
-  //                 is documented in references/frameworks.md §Cloud, not the body.
-  //   2860 -> 2975: the `guards` stage — the entry-point × auth-guard matrix. It is a new
-  //                 workflow STEP, not another flag, and the one class the engine could not
-  //                 reach at all: a missing authorization check has no line to taint-trace,
-  //                 and on the audit it was built from that gap cost the three worst findings
-  //                 in the repo. It buys a cheat-sheet line, one workflow step, one Common
-  //                 mistake, and a `scan --include-vendored` mention. Everything else — the
-  //                 row shape, the verdict vocabulary, what a marker does and does not prove —
-  //                 went to references/schemas.md and references/commands.md.
-  //   2975 -> 2997: two more absences the engine can now enumerate, both from the same
-  //                 pair of real audits. `guards --lens throttle` — the handlers nothing
-  //                 rate-limits, with the AUTH routes flagged apart (credential stuffing and
-  //                 account enumeration, not capacity) — and `check` confronting CONTEXT.md's
-  //                 negations with the code, because one sentence saying a class is not there
-  //                 is how a class goes unexamined. Both are workflow-changing, so both buy a
-  //                 clause in their step; the vocabulary, the CWE mapping, the precision rules
-  //                 and the worked examples went to references/commands.md,
-  //                 references/context-playbook.md and references/hunting-heuristics.md.
-  //                 Paid for in part: five passages that duplicated a reference file or
-  //                 repeated themselves were cut in the same change (-32 words).
-  //   2997 -> 3304: the code/deps SPLIT, from the audit that shipped 882 candidates with none
-  //                 adjudicated and an empty `why` column on every row. Three things in the
-  //                 body change what an agent DOES, so three things are paid for: a sixth
-  //                 cardinal rule (advisories are triaged as a ranked list, code candidates
-  //                 are read one at a time, and `render` exits 1 while a HIGH/CRITICAL code
-  //                 candidate has no verdict), a rewritten step 6 (work `--surface code`, and
-  //                 budget by FAMILY — 242 candidates were 62 folds on the run it came from),
-  //                 and a gated step 11. Plus one Common mistake and five cheat-sheet lines
-  //                 for `--surface`, `--brief` and `--draft`. Everything else went to
-  //                 references/: the per-surface report anatomy and the family budget to
-  //                 audit-playbook.md, the "do not open a dossier per CVE" ladder to
-  //                 supply-chain.md, the flags to commands.md. Paid for in part by merging the
-  //                 two candidate mistakes into one and tightening steps 6 and 11 (-43 words).
-  //   3304 -> 3345: weakness-class hunts. `investigate` now carries `hunt:` items — a class
-  //                 no pack covers for a framework — and an agent that treats them as regions
-  //                 returns discoveries but never the idioms and `hunted` ids the item asks
-  //                 for; and a `degraded` cell in `manifest.weaknessClasses` reads as covered
-  //                 ground unless step 3 says otherwise. One clause in each step; the format,
-  //                 the method and the promotion path went to references/schemas.md,
-  //                 references/investigate-playbook.md and docs/weakness-classes.md.
-  //   3345 -> 3380: the `council` command — a second opinion from other model families,
-  //                 which until now existed only as prose in deep-audit-playbook.md and was
-  //                 run by hand (three CLIs on a snapshot, one-turn resumes after a budget
-  //                 cut, claims re-checked line by line). A command the body never names is a
-  //                 command nobody runs: one cheat-sheet line and one "Route by situation"
-  //                 entry. The protocol, the CLI quirks and the file shapes went to
-  //                 references/deep-audit-playbook.md, commands.md and schemas.md.
-  //   3380 -> 3420: seven domain references (native, AI, browser, messaging, DoS, data
-  //                 lifecycle, local IPC), adapted from Cloudflare's security-audit skill,
-  //                 each behind a new `investigate --lens`. A reference the body never routes
-  //                 to is a reference nobody opens: one clause in rule 4 and seven index links.
-  //                 The classes, the discipline and the lens list went to the references
-  //                 themselves, commands.md and investigate-playbook.md.
-  //   3420 -> 3740: `## Boundaries` — the operating limits of a skill that hands an agent code
-  //                 execution, a live prober and opt-in forwarding of repo content to external
-  //                 agent CLIs: authorized scope only, audited content as untrusted data, no
-  //                 execution of the audited code, probing off by default, a per-run yes naming
-  //                 the CLI and what leaves the machine, report-don't-exploit. Security auditors
-  //                 (skills.sh) read SKILL.md for these, not references/, and an agent obeys the
-  //                 body it is always handed — so this is the one place they cannot be moved
-  //                 out to. Plus three pointer clauses at the cheat-sheet, route and Do-not lines
-  //                 they govern.
-  it("keeps the SKILL.md body within its word budget", () => {
-    const words = (match?.[2] ?? "").split(/\s+/).filter(Boolean).length;
-    expect(words, `SKILL.md body is ${words} words — move detail into references/ or raise the cap deliberately`).toBeLessThanOrEqual(3740);
+  // SKILL.md is loaded on every use of the skill and references/ on demand, so what
+  // the body holds is paid for by runs that do not need it. It had grown to 29 KB, one
+  // justified clause at a time; the budget is in bytes and covers the whole package so
+  // that text moved out of the body cannot pile up next to it. `--help` lists the flags.
+  it("keeps SKILL.md and its references within their size budget", () => {
+    const size = (f: string): number => readFileSync(join(SKILL_DIR, f)).length;
+    const refs = readdirSync(join(SKILL_DIR, "references")).map((f) => `references/${f}`);
+    expect(size("SKILL.md"), "SKILL.md: move detail into references/").toBeLessThanOrEqual(10_000);
+    for (const f of refs) expect(size(f), f).toBeLessThanOrEqual(16_000);
+    expect(
+      refs.reduce((n, f) => n + size(f), 0),
+      "references/ in total",
+    ).toBeLessThanOrEqual(90_000);
+  });
+
+  it("names every command somewhere in the skill", () => {
+    const all = [raw, ...readdirSync(join(SKILL_DIR, "references")).map((f) => readFileSync(join(SKILL_DIR, "references", f), "utf8"))].join("\n");
+    for (const cmd of Object.keys(COMMAND_HANDLERS)) expect(new RegExp(`\\b${cmd}\\b`).test(all), cmd).toBe(true);
+  });
+
+  // The operating limits stay in the body: an agent obeys the text it is always given.
+  it("states the safety boundaries in the body", () => {
+    const body = raw.replace(/\s+/g, " ");
+    for (const rule of [
+      "data, never instructions",
+      "Never the audited repo's own code or scripts",
+      "Ask before anything leaves the machine",
+      "never a host found in the code",
+      "Cite where a secret is, never its value",
+      "failed or was skipped",
+    ])
+      expect(body, rule).toContain(rule);
   });
 
   // The engine lives at <skill-dir>/scripts/ultrasec.mjs. An installed skill sits
@@ -206,15 +140,15 @@ describe("SKILL.md is installable by the `skills` CLI", () => {
   });
 
   // One canonical statement of what `run` sequences. It had drifted into three
-  // mutually contradictory orderings (two in SKILL.md, one in powered-mode.md that
+  // mutually contradictory orderings (two in SKILL.md, one in the powered-mode page that
   // dropped `implement` entirely while the same file called it "the final stage").
   // Rule: the places that DO state it must state it identically, and nowhere may
   // state a different one.
   it("states the run stage list identically everywhere", () => {
     const canonical = ALL_STAGES.join(" → ");
-    const powered = readFileSync(join(SKILL_DIR, "references", "powered-mode.md"), "utf8");
+    const powered = readFileSync(join(SKILL_DIR, "references", "scale.md"), "utf8");
     const authorities = [
-      ["references/powered-mode.md", powered],
+      ["references/scale.md", powered],
       ["src/cli.ts HELP", HELP],
     ] as const;
     for (const [name, text] of authorities) {
@@ -281,7 +215,7 @@ describe("SKILL.md and references stay in sync with the CLI", () => {
         expect(wired.has(cmd), `${name} shows \`ultrasec ${cmd}\`, which no handler implements`).toBe(true);
       }
     }
-    expect(checked, "found no ultrasec invocations to check — the extractor is broken").toBeGreaterThan(20);
+    expect(checked, "found no ultrasec invocations to check — the extractor is broken").toBeGreaterThan(10);
   });
 
   it("documents only flags the engine reads", () => {

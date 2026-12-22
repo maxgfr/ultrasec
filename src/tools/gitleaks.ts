@@ -5,6 +5,7 @@ import type { ToolAdapter } from "./run.js";
 import { makeToolFinding } from "./normalize.js";
 import { detect } from "./registry.js";
 import { stageTrackedFiles } from "./snapshot.js";
+import { exitProblem, jsonReport } from "./report-check.js";
 
 // gitleaks → hardcoded secrets. Output is a top-level JSON ARRAY (no wrapper),
 // PascalCase keys, no severity (assign high) and no CWE (CWE-798). `--redact`
@@ -67,6 +68,11 @@ export const gitleaks: ToolAdapter = {
   // Default pass: the tracked-file snapshot. A history pass reads the repository
   // itself (`git log` needs `.git`), so it is not staged.
   stage: (repo, ctx) => (ctx.history ? null : stageTrackedFiles(repo, HISTORY_NOT_SCANNED)),
+  // `--exit-code 0` is passed, so any other code is gitleaks failing. `null` is Go for an empty list.
+  report(raw, exit) {
+    const failed = exitProblem(exit);
+    return failed ? { failed } : jsonReport(raw, (v) => v === null || Array.isArray(v));
+  },
   parse(raw): Finding[] {
     const arr = JSON.parse(raw || "[]") as any;
     if (!Array.isArray(arr)) return [];

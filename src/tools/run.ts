@@ -6,6 +6,7 @@ import { detect } from "./registry.js";
 import { correlate } from "./correlate.js";
 import { PartialToolReportError } from "./partial-report.js";
 import type { StagedTarget } from "./snapshot.js";
+import type { ExitInfo, ReportVerdict } from "./report-check.js";
 
 // Adapter contract: each scanner provides how to invoke it and how to parse its
 // JSON into normalized Findings. The runner detects presence, runs the installed
@@ -97,6 +98,12 @@ export interface ToolAdapter {
    * PartialToolReportError to retain valid findings from an incomplete pass.
    * `ctx.workspace` names the sub-directory being audited, when there is one. */
   parse(raw: string, repo: string, ctx?: RunContext): Finding[];
+  /**
+   * Whether the output IS a report, asked before `parse`. `parse` is lenient about
+   * shapes it does not know, so without this a tool that printed an error object
+   * and died is recorded as "empty" — see `report-check.ts`.
+   */
+  report?(raw: string, exit: ExitInfo): ReportVerdict;
   /**
    * Some tools (hadolint) scan explicit files, not a directory. When present,
    * the returned repo-relative paths are appended to argv (they resolve under
@@ -227,6 +234,7 @@ interface ExecResult {
   err?: string;
   /** Killed by the timeout rather than failing on its own. */
   timedOut?: boolean;
+  exit?: ExitInfo;
 }
 
 /**
@@ -238,8 +246,9 @@ interface ExecResult {
  *   but when the tool fails it holds the only thing that tells a user what to
  *   do. Without it `gosec` and `hadolint` failing on a real repo reported
  *   "Command failed: docker run --rm --pull always -v …" and nothing else.
- * - a non-zero exit is NOT a failure when stdout carries a report: scanners
- *   exit non-zero WHEN they find issues, and still print JSON.
+ * - a non-zero exit is NOT a failure by itself when stdout carries output:
+ *   scanners exit non-zero WHEN they find issues, and still print JSON. The exit
+ *   is handed to the adapter's `report`, which knows its own codes.
  * - `useStderr` returns fd 2 as the report (cppcheck writes there by convention).
  */
 function execAsync(name: string, args: string[], cwd: string, useStderr = false, timeout = TIMEOUT_MS): Promise<ExecResult> {
@@ -247,6 +256,7 @@ function execAsync(name: string, args: string[], cwd: string, useStderr = false,
     execFile(name, args, { cwd, encoding: "utf8", timeout, maxBuffer: MAX_BUFFER, windowsHide: true }, (error, stdout, stderr) => {
       const out = String(stdout ?? "");
       const errText = String(stderr ?? "");
+      const exit: ExitInfo = { code: (error as { code?: number | string } | null)?.code ?? (error ? "unknown" : 0), stderr: errText };
       if (error && (error as { killed?: boolean }).killed && (error as { signal?: unknown }).signal) {
         return resolve({ stdout: "", failed: true, timedOut: true, err: `timed out after ${Math.round(timeout / 1000)} s` });
       }
@@ -256,10 +266,10 @@ function execAsync(name: string, args: string[], cwd: string, useStderr = false,
         // is a failure.
         const code = (error as { code?: unknown } | null)?.code;
         if (error && typeof code !== "number") return resolve({ stdout: "", failed: true, err: error.message });
-        return resolve({ stdout: errText, failed: false });
+        return resolve({ stdout: errText, failed: false, exit });
       }
-      if (!error) return resolve({ stdout: out, failed: false });
-      if (out.trim()) return resolve({ stdout: out, failed: false });
+      if (!error) return resolve({ stdout: out, failed: false, exit });
+      if (out.trim()) return resolve({ stdout: out, failed: false, exit });
       resolve({ stdout: "", failed: true, err: withDiagnostic(error.message, errText) });
     });
   });
@@ -427,9 +437,10 @@ async function staged(
   }
   try {
     const dir = target?.dir ?? repo;
-    const { stdout, failed, err, timedOut } = await exec(dir);
-    const result = finish(adapter, repo, stdout, failed, err, docker, ctx, docker ? undefined : dir);
-    return { ...result, ...(target?.degraded && result.ok ? { degraded: target.degraded } : {}), ...(timedOut ? { timedOut } : {}) };
+    const res = await exec(dir);
+    const result = finish(adapter, repo, res, docker, ctx, docker ? undefined : dir);
+    const degraded = [result.degraded, target?.degraded].filter(Boolean).join(" · ");
+    return { ...result, ...(degraded && result.ok ? { degraded } : {}), ...(res.timedOut ? { timedOut: true } : {}) };
   } finally {
     target?.dispose();
   }
@@ -464,6 +475,7 @@ async function runEachWorkspace(adapter: ToolAdapter, repo: string, cmd: string[
   const findings: Finding[] = [];
   const covered: string[] = [];
   const failures: string[] = [];
+  const partial: string[] = [];
   for (const dir of dirs) {
     const rel = relative(repo, dir);
     let prepared: ReturnType<NonNullable<ToolAdapter["workspaceArgv"]>> | undefined;
@@ -482,28 +494,35 @@ async function runEachWorkspace(adapter: ToolAdapter, repo: string, cmd: string[
     } finally {
       prepared?.dispose?.();
     }
-    const { stdout, failed, err } = exec;
     // Relativize against the REPO, and tell the adapter which workspace it is in,
     // so the path it records — and therefore the finding id — is repo-relative
     // from the start.
-    const one = finish(adapter, repo, stdout, failed, err, false, { ...ctx, workspace: rel });
+    const one = finish(adapter, repo, exec, false, { ...ctx, workspace: rel });
     findings.push(...one.findings);
     if (!one.ok) {
       failures.push(`${rel || "."}: ${one.note}`);
       continue;
     }
+    if (one.degraded) partial.push(`${rel || "."}: ${one.degraded}`);
     covered.push(rel || ".");
   }
   const note = [
     `${findings.length} finding(s) across ${covered.length} workspace(s): ${covered.join(", ") || "none"}`,
     ...failures.map((f) => `failed ${f}`),
   ].join(" · ");
+  const degraded = [
+    ...(failures.length && covered.length ? [`${failures.length} of ${dirs.length} workspace(s) NOT audited — ${failures.join("; ")}`] : []),
+    ...partial,
+  ].join(" · ");
   return {
     name: adapter.name,
-    ran: covered.length > 0,
+    // Attempted and failed everywhere is a failure, not a skip: a skip reads as
+    // "nothing here for this tool", and there was a lockfile it could not audit.
+    ran: true,
     ok: covered.length > 0,
     findings,
     note,
+    ...(degraded ? { degraded } : {}),
     workspaceCoverage: { total: dirs.length, completed: covered.length },
   };
 }
@@ -538,9 +557,7 @@ async function runDocker(adapter: ToolAdapter, repo: string, ctx: RunContext): P
 function finish(
   adapter: ToolAdapter,
   repo: string,
-  stdout: string,
-  failed: boolean,
-  err: string | undefined,
+  { stdout, failed, err, exit }: ExecResult,
   docker: boolean,
   ctx?: RunContext,
   /** The directory the tool actually scanned, when it was not `repo` (a staged copy). */
@@ -551,14 +568,17 @@ function finish(
   }
   if (failed) return { name: adapter.name, ran: true, ok: false, findings: [], note: `run failed: ${err ?? "no output"}` };
   try {
-    let parsed: Finding[];
-    let incomplete: string | undefined;
+    const verdict = adapter.report?.(stdout, exit ?? { code: 0, stderr: "" }) ?? {};
+    let parsed: Finding[] = [];
+    let incomplete = verdict.failed;
     try {
       parsed = adapter.parse(stdout, repo, ctx);
     } catch (e) {
-      if (!(e instanceof PartialToolReportError)) throw e;
-      parsed = e.findings;
-      incomplete = e.message;
+      // Already known not to be a report: keep that reason, not the parser's.
+      if (e instanceof PartialToolReportError) {
+        parsed = e.findings;
+        incomplete = e.message;
+      } else if (!incomplete) throw e;
     }
     // Normalize paths to repo-relative: strip /work (docker) or the repo dir (native).
     const base = docker ? MOUNT : (scanned ?? repo);
@@ -569,7 +589,9 @@ function finish(
     // quiet one.
     const { findings, dropped } = ctx?.pruned ? prunePaths(relativized, ctx.pruned) : { findings: relativized, dropped: 0 };
     const note = `${findings.length} finding(s)${docker ? " (docker)" : ""}${dropped ? ` · ${dropped} pruned (ignored paths)` : ""}`;
-    return { name: adapter.name, ran: true, ok: incomplete === undefined, findings, note: incomplete ? `${note} · incomplete: ${incomplete}` : note };
+    if (incomplete)
+      return { name: adapter.name, ran: true, ok: false, findings, note: parsed.length ? `${note} · incomplete: ${incomplete}` : `run failed: ${incomplete}` };
+    return { name: adapter.name, ran: true, ok: true, findings, note, ...(verdict.degraded ? { degraded: verdict.degraded } : {}) };
   } catch (e) {
     return { name: adapter.name, ran: true, ok: false, findings: [], note: `parse failed: ${(e as Error).message}` };
   }

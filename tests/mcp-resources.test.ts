@@ -52,7 +52,7 @@ describe("resources/list", () => {
   it("serves SKILL.md plus every reference the skill actually ships", () => {
     const uris = listResources().map((r) => r.uri);
     expect(uris[0]).toBe("skill://SKILL.md");
-    expect(uris).toContain("skill://references/attack-classes.md");
+    expect(uris).toContain("skill://references/hunting.md");
     // Sorted and unique, so a client's list is stable across calls.
     expect(new Set(uris).size).toBe(uris.length);
     expect(uris.slice(1)).toEqual([...uris.slice(1)].sort());

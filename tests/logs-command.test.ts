@@ -25,6 +25,18 @@ describe("runLogs — end to end", () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it("says that an empty log file was not examined", async () => {
+    const log = join(dir, "access.log");
+    writeFileSync(log, "");
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((l: string) => void lines.push(l));
+    const write = vi.spyOn(process.stdout, "write").mockImplementation((l) => (lines.push(String(l)), true));
+    await runLogs(parseArgs(["logs", log, "--out", join(dir, "run")]));
+    spy.mockRestore();
+    write.mockRestore();
+    expect(lines.join("\n")).toMatch(/1 file\(s\) held no line/);
+  });
+
   it("writes a standard, grounded dossier + LOGSTATS.json from the fixtures dir", async () => {
     const out = join(dir, "run");
     const restore = silence();

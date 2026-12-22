@@ -6,6 +6,7 @@ import type { Finding } from "../types.js";
 import { findManifestDirs } from "../walk.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding } from "./normalize.js";
+import { hasKey, jsonReport, notAnalysed } from "./report-check.js";
 
 const PY_MANIFESTS = ["requirements.txt", "uv.lock"] as const;
 
@@ -60,6 +61,14 @@ export const pipAudit: ToolAdapter = {
     const exported = exportUvLock(dir);
     if (typeof exported === "string") return exported;
     return { argv: ["-r", exported.file, "--no-deps", "--disable-pip", "-f", "json", "--progress-spinner", "off"], dispose: exported.dispose };
+  },
+  report(raw) {
+    const base = jsonReport(raw, (v) => Array.isArray(v) || hasKey("dependencies")(v));
+    if (base.failed) return base;
+    const data = JSON.parse(raw);
+    const skipped = (Array.isArray(data) ? data : (data.dependencies ?? [])).filter((d: any) => d?.skip_reason);
+    const degraded = notAnalysed(skipped.length, "package(s) pip-audit could not audit", skipped[0] && `${skipped[0].name}: ${skipped[0].skip_reason}`);
+    return degraded ? { degraded } : {};
   },
   parse(raw, repo, ctx): Finding[] {
     let data: any;

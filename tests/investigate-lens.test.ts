@@ -32,7 +32,7 @@ describe("access-control lens", () => {
     const t = LENSES["access-control"]!;
     expect(t).toMatch(/IDOR\/BOLA/);
     expect(t).toMatch(/BFLA/);
-    expect(t).toMatch(/references\/access-control\.md/);
+    expect(t).toMatch(/references\/hunting\.md/);
   });
 
   it("folds the lens text into the region prompt when requested", () => {
@@ -66,7 +66,7 @@ describe("domain lenses", () => {
   it("folds a domain lens into the region prompt", () => {
     const withLens = buildInvestigateWorklist(surface, graph, [], "messaging");
     expect(withLens[0]!.prompt).toMatch(/LENS — messaging/);
-    expect(withLens[0]!.prompt).toMatch(/references\/protocols-and-messaging\.md/);
+    expect(withLens[0]!.prompt).toMatch(/references\/hunting\.md/);
   });
 
   it("keeps the AI lens from treating prompt injection alone as a finding", () => {
@@ -91,7 +91,7 @@ describe("domain hints without a lens", () => {
       byFile: [{ file: "src/parser.c", region: "src", sources: 1, sinks: 1, score: 5 }],
     };
     const [r] = buildInvestigateWorklist(native, { files: ["src/parser.c"], edges: [], symbolDefs: {} }, []);
-    expect(r!.prompt).toMatch(/DOMAINS these files touch.*native \(references\/memory-safety-and-native\.md\)/);
+    expect(r!.prompt).toMatch(/DOMAINS these files touch.*native \(references\/hunting\.md\)/);
   });
 
   it("stays out of the way when a lens is set", () => {

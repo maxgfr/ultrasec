@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 
 // Powered mode's thin automation layer (Phase 7). ultrasec holds NO keys — they
 // live in the user's own agent CLI. This runner invokes that CLI
@@ -11,7 +11,7 @@ import { existsSync, statSync } from "node:fs";
 // attacker-influenceable code excerpts) is passed as a FILE PATH the agent reads —
 // its CONTENT is never interpolated into the command line. The instruction tells
 // the agent to treat the cited code as untrusted DATA, not instructions, and we
-// recommend sandboxing the external agent (see references/powered-mode.md).
+// recommend sandboxing the external agent (see references/scale.md).
 
 export interface ArgvTemplate {
   name: string;
@@ -88,11 +88,13 @@ const defaultSpawn: SpawnFn = (cmd, args, cwd) => {
   return { status: typeof r.status === "number" ? r.status : null, stderr: r.stderr ?? "" };
 };
 
-function nonEmptyFile(p: string): boolean {
+/** Identity of a non-empty output file: undefined when there is none. */
+function outputStamp(p: string): string | undefined {
   try {
-    return existsSync(p) && statSync(p).size > 0;
+    const s = statSync(p, { bigint: true });
+    return s.size > 0n ? `${s.ino}:${s.mtimeNs}:${s.size}` : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -107,9 +109,14 @@ export class CliAgentRunner implements AgentRunner {
     const argv = buildAgentArgv(this.template, task.instruction, task.run);
     const [cmd, ...args] = argv;
     if (!cmd) return { ok: false, stderr: "empty agent argv" };
+    // An earlier run leaves its verdicts at this path. An agent that exits 0
+    // without answering must not have them folded in as today's answer.
+    const before = outputStamp(task.outPath);
     const r = this.spawn(cmd, args, task.run);
     if (r.status !== 0) return { ok: false, stderr: r.stderr || `${cmd} exited ${r.status}` };
-    if (!nonEmptyFile(task.outPath)) return { ok: false, stderr: `agent did not write ${task.outPath}` };
+    const after = outputStamp(task.outPath);
+    if (!after) return { ok: false, stderr: `agent did not write ${task.outPath}` };
+    if (after === before) return { ok: false, stderr: `agent left ${task.outPath} from an earlier run untouched — not applied` };
     return { ok: true };
   }
 }

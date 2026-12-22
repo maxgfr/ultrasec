@@ -9,6 +9,7 @@ import { detect, resolveCompatibleBash } from "./registry.js";
 import { cacheDir } from "./scoring.js";
 import { PACKAGE_CHECKER_SH, PACKAGE_CHECKER_SHA256, PACKAGE_CHECKER_TAG } from "../vendor/package-checker-script.js";
 import { declaredRange, installedVersions } from "./lockfile-versions.js";
+import { jsonReport, type ReportVerdict } from "./report-check.js";
 
 // package-checker.sh (https://github.com/maxgfr/package-checker.sh, same author
 // as ultrasec) — a single self-contained bash script covering 12 ecosystems
@@ -339,9 +340,28 @@ export const packageChecker: ToolAdapter = {
     }
   },
   argv(target, ctx): string[] {
+    // A report left by a killed run that had the same pid is not this run's.
+    rmSync(exportPath(), { force: true });
     const args = [target, "--default-source-ghsa-osv", "--export-json", exportPath()];
     if (ctx?.sbom) args.push("--source", ctx.sbom);
     return args;
+  },
+  // The report is the export file, not stdout. The script writes one on every
+  // run that got as far as scanning, `incomplete: true` with its reasons when a
+  // feed could not be loaded or a lockfile could not be read.
+  report(): ReportVerdict {
+    let raw: string;
+    try {
+      raw = readFileSync(exportPath(), "utf8");
+    } catch {
+      return { failed: "the script wrote no report" };
+    }
+    const base = jsonReport(raw, (v) => Array.isArray((v as any)?.vulnerabilities));
+    if (base.failed) return base;
+    const data = JSON.parse(raw) as { incomplete?: boolean; incomplete_reasons?: string[]; sources?: { status?: string }[] };
+    if (data.incomplete !== true) return {};
+    const why = (data.incomplete_reasons ?? []).join("; ") || "no reason given";
+    return data.sources?.some((s) => s?.status === "loaded") ? { degraded: why } : { failed: why };
   },
   parse(_raw, repo): Finding[] {
     const path = exportPath();

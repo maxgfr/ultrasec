@@ -12,8 +12,6 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const copies = [
   [join(root, "scripts", "ultrasec.mjs"), join(root, "skills", "ultrasec", "scripts", "ultrasec.mjs")],
-  [join(root, "docs", "BENCHMARK.md"), join(root, "skills", "ultrasec", "references", "BENCHMARK.md")],
-  [join(root, "docs", "tooling-internals.md"), join(root, "skills", "ultrasec", "references", "tooling-internals.md")],
 ];
 
 for (const [source, target] of copies) {

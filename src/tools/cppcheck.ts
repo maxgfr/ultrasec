@@ -2,6 +2,7 @@ import type { Finding, Severity } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding } from "./normalize.js";
 import { walk } from "../walk.js";
+import { exitProblem } from "./report-check.js";
 
 // cppcheck → C/C++ memory safety.
 //
@@ -68,6 +69,11 @@ export const cppcheck: ToolAdapter = {
     `--template=${TEMPLATE}`,
     target,
   ],
+  // No `--error-exitcode` is passed: cppcheck exits 0 whatever it finds.
+  report(_raw, exit) {
+    const failed = exitProblem(exit);
+    return failed ? { failed } : {};
+  },
   parse(raw): Finding[] {
     const out: Finding[] = [];
     for (const line of (raw || "").split("\n")) {

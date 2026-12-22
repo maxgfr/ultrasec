@@ -1,6 +1,7 @@
 import type { Finding } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding, normalizeSeverity } from "./normalize.js";
+import { exitProblem, jsonReport, notAnalysed } from "./report-check.js";
 
 // bandit → Python AST security linter. Finds dangerous *idioms* a taint engine
 // can't see because they're single-call primitives, not data flows: `shell=True`,
@@ -17,6 +18,15 @@ export const bandit: ToolAdapter = {
   // sole usable tag here regardless of the latest-by-default policy.
   dockerImage: "ghcr.io/pycqa/bandit/bandit:latest",
   argv: (target) => ["-r", target, "-f", "json", "-ll", "-ii", "-q"],
+  report(raw, exit) {
+    const failed = exitProblem(exit, [1]);
+    if (failed) return { failed };
+    const base = jsonReport(raw, (v) => Array.isArray((v as any)?.results));
+    if (base.failed) return base;
+    const errors: any[] = JSON.parse(raw).errors ?? [];
+    const degraded = notAnalysed(errors.length, "file(s) bandit could not read", errors[0] && `${errors[0].filename}: ${errors[0].reason}`);
+    return degraded ? { degraded } : {};
+  },
   parse(raw): Finding[] {
     const data = JSON.parse(raw || "{}") as any;
     const out: Finding[] = [];

@@ -3,6 +3,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runClean, dockerImages } from "../src/commands/clean.js";
+import { runScan } from "../src/commands/scan.js";
+import { runAudit } from "../src/commands/audit.js";
+import { runRun } from "../src/commands/run.js";
 import { parseArgs } from "../src/util.js";
 import { ADAPTERS } from "../src/tools/index.js";
 
@@ -62,6 +65,70 @@ describe("clean — output removal", () => {
     const run = makeRun();
     runClean(parseArgs(["clean", "--run", run, "--keep-output"]));
     for (const f of [...DELIVERABLES, ...INTERMEDIATES]) expect(has(run, f)).toBe(true);
+  });
+});
+
+// `clean --run <repo>` and `audit --out .` deleted the user's own files: every
+// entry that was not a deliverable went, `.git` and `src/` included.
+describe("clean — removes only what ultrasec wrote", () => {
+  function sourceTree(extra: string[] = []): string {
+    const dir = mkdtempSync(join(tmpdir(), "ultrasec-clean-src-"));
+    for (const d of [".git", "src", "cache"]) mkdirSync(join(dir, d));
+    for (const f of ["package.json", "manifest.json", "index.html", "README.md", "src/a.ts", ...extra]) writeFileSync(join(dir, f), "{}");
+    return dir;
+  }
+  const TREE = [".git", "src/a.ts", "cache", "package.json", "manifest.json", "index.html", "README.md"];
+
+  for (const flags of [[], ["--all"]]) {
+    it(`refuses a directory that is not a run (${flags.join(" ") || "default"})`, () => {
+      const dir = sourceTree();
+      expect(runClean(parseArgs(["clean", "--run", dir, ...flags]))).toBe(2);
+      for (const f of TREE) expect(has(dir, f), f).toBe(true);
+    });
+  }
+
+  it("keeps files it did not write when a run was written over a source tree", () => {
+    const dir = sourceTree(["DOSSIER.md", "VERIFY.todo.json"]);
+    expect(runClean(parseArgs(["clean", "--run", dir]))).toBe(0);
+    for (const f of TREE) expect(has(dir, f), f).toBe(true);
+    for (const f of ["DOSSIER.md", "VERIFY.todo.json"]) expect(has(dir, f), f).toBe(false);
+    writeFileSync(join(dir, "VERIFY.todo.json"), "[]");
+    expect(runClean(parseArgs(["clean", "--run", dir, "--all"]))).toBe(2);
+    expect(has(dir, "src/a.ts")).toBe(true);
+  });
+
+  it("removes every artifact the stages write, and the verdict files answering them", () => {
+    const written = [
+      "TRIAGE.todo.json",
+      "INVESTIGATE.todo.json",
+      "GUARDS.md",
+      "THROTTLE.todo.json",
+      "ASSUMPTIONS.leads.json",
+      "VERIFY.todo.2.json",
+      "COVERAGE.md",
+      "IMPLEMENT.md",
+      "MAP.md",
+      "attack-surface.json",
+      "ultrasec-variants.yaml",
+      "ultrasec-logs.sigma.yml",
+      "PROBE.json",
+      "verdicts.json",
+      "council",
+    ]; // prettier-ignore
+    const run = makeRun([...DELIVERABLES, ".work", ...written]);
+    expect(runClean(parseArgs(["clean", "--run", run]))).toBe(0);
+    for (const f of written) expect(has(run, f), f).toBe(false);
+  });
+
+  it("scan, audit and run refuse the repository itself as the run directory", async () => {
+    const dir = sourceTree();
+    for (const [cmd, fn] of [
+      ["scan", runScan],
+      ["audit", runAudit],
+      ["run", runRun],
+    ] as const)
+      expect(await fn(parseArgs([cmd, "--repo", dir, "--out", dir, "--tools", "none"])), cmd).toBe(2);
+    for (const f of TREE) expect(has(dir, f), f).toBe(true);
   });
 });
 

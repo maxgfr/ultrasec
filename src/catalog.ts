@@ -43,7 +43,15 @@ export type SinkRefutation =
    * `factory(SecureRandom)`, `getGenerator("SecureRandom")`, `config.SecureRandom`
    * and `((SecureRandom) rng)` name the API and prove nothing about it.
    */
-  | { by: "receiver"; types: readonly TrustedType[] };
+  | { by: "receiver"; types: readonly TrustedType[] }
+  /**
+   * The value the sink interprets is written out in the call: nothing untrusted
+   * can be inside it. `query("SELECT … WHERE id = $1", [id])` is the fix for SQL
+   * injection, and it was reported as one, at HIGH, on every parameterized query
+   * in a repo. `index` is the argument that is interpreted (`at` overrides it per
+   * callee); without it the whole call must be constant, which `end()` is.
+   */
+  | { by: "constant"; index?: number; at?: Readonly<Record<string, number>> };
 
 /**
  * One type a refutation trusts, spelled the way its API is actually reachable.
@@ -382,6 +390,7 @@ export const SINKS: SinkRule[] = [
         },
       ],
     },
+    refutedBy: { by: "constant", index: 0, at: { mysqli_query: 1, mysqli_real_query: 1, mysqli_multi_query: 1, mysqli_prepare: 1 } },
     title: "SQL injection",
     note: "Tainted data concatenated into a SQL statement. Verify it isn't a parameterized/prepared query.",
   },
@@ -411,6 +420,7 @@ export const SINKS: SinkRule[] = [
     ],
     receivers: ["db", "DB", "tx", "Tx", "conn", "stmt", "pool", "sqlx", "database", "dbx", "gorm"],
     requireReceiver: true,
+    refutedBy: { by: "constant", index: 0, at: { QueryContext: 1, QueryRowContext: 1, ExecContext: 1, PrepareContext: 1, Select: 1, Get: 1 } },
     title: "SQL injection",
     note: "Tainted data concatenated into a database/sql statement. Verify the query uses `?`/`$1` placeholders with the value passed as an argument, not built with `+` or fmt.Sprintf.",
   },
@@ -427,6 +437,7 @@ export const SINKS: SinkRule[] = [
     languages: ["ruby"],
     callees: ["where", "find_by_sql", "order", "pluck", "joins", "group", "having", "reorder", "count_by_sql", "exists?", "update_all", "delete_all"],
     requireReceiver: true,
+    refutedBy: { by: "constant", index: 0 },
     title: "SQL injection",
     note: 'Tainted data interpolated into an ActiveRecord/Sequel query fragment. Use the hash form (`where(name: q)`) or a placeholder (`where("name = ?", q)`); `order`/`pluck` take column names — allow-list them.',
   },
@@ -956,6 +967,7 @@ export const SINKS: SinkRule[] = [
     languages: ["javascript", "python", "php", "ruby", "go"],
     callees: ["send", "write", "end", "html", "render_template_string", "writeHead", "Write"],
     receivers: ["res", "response", "resp", "w"],
+    refutedBy: { by: "constant" },
     title: "Cross-site scripting (reflected)",
     note: "Tainted data written to an HTML response. Verify it is contextually escaped before reaching the browser.",
   },
@@ -1437,7 +1449,7 @@ export const SINKS: SinkRule[] = [
     // (mass assignment) is indistinguishable from `Object.assign({}, req.body)`
     // (a safe copy) without reading the arguments. Flagging both put a false
     // positive on the prototype-pollution safe twin. That shape stays a job for
-    // the manual pass — see references/attack-classes.md.
+    // the manual pass — see references/hunting.md.
     callees: ["setAttributes", "bulkCreate", "fill", "update_attributes", "populate", "assign_attributes"],
     title: "Mass assignment / unsafe object binding",
     note: "A whole request object bound onto a model. Whitelist the assignable fields explicitly — otherwise an attacker sets `isAdmin`, `role`, `balance` or the primary key.",
@@ -1880,8 +1892,9 @@ const HASH_COMMENT_LANGS: ReadonlySet<string> = new Set(["python", "ruby", "php"
  * INSIDE a literal, and a `// TODO: move to AES/GCM` must not be able to refute
  * the finding it is asking someone to fix.
  */
-function scanStatementLine(text: string, hash: boolean): { clean: string; net: number } {
+function scanStatementLine(text: string, hash: boolean): { clean: string; net: number; commented: boolean } {
   let clean = "";
+  let commented = false;
   let net = 0;
   let quote: string | null = null;
   for (let i = 0; i < text.length; i++) {
@@ -1907,6 +1920,7 @@ function scanStatementLine(text: string, hash: boolean): { clean: string; net: n
     if (ch === "/" && text[i + 1] === "/") break;
     if (ch === "/" && text[i + 1] === "*") {
       const end = text.indexOf("*/", i + 2);
+      commented = true;
       if (end < 0) break;
       i = end + 1;
       continue;
@@ -1916,7 +1930,7 @@ function scanStatementLine(text: string, hash: boolean): { clean: string; net: n
     else if (ch === ")") net--;
     clean += ch;
   }
-  return { clean, net };
+  return { clean, net, commented };
 }
 
 /**
@@ -1931,6 +1945,8 @@ export function codeOfLine(text: string, langId: string): string {
 
 /** How far a wrapped argument list may run past its callee. */
 const MAX_CONTINUATION_LINES = 3;
+/** The same bound when the question is "is this one literal": SQL is often written over many lines. */
+const MAX_LITERAL_LINES = 40;
 
 /** The statement a call sits in, with the two things reading it needs: which
  *  characters are inside a string literal, and which parentheses pair up. */
@@ -1942,6 +1958,8 @@ interface Statement {
   /** For every `(` and `)` that pairs up inside the window, the index of its
    *  partner; -1 everywhere else, including a bracket the window never closes. */
   partner: Int32Array;
+  /** A block comment was cut out of the window: what it held is unknown. */
+  commented?: boolean;
 }
 
 const EMPTY_STATEMENT: Statement = { text: "", quoted: new Uint8Array(0), partner: new Int32Array(0) };
@@ -1990,21 +2008,23 @@ function analyzeStatement(text: string): Statement {
 
 /** The statement starting at `line` (1-based), or an empty one when the file has
  *  no such line. */
-function statementAt(lines: readonly string[], line: number, langId: string): Statement {
+function statementAt(lines: readonly string[], line: number, langId: string, maxLines = MAX_CONTINUATION_LINES): Statement {
   const first = lines[line - 1];
   if (first === undefined) return EMPTY_STATEMENT;
   const hash = HASH_COMMENT_LANGS.has(langId);
   const head = scanStatementLine(first, hash);
   let clean = head.clean;
   let depth = head.net;
-  for (let i = 1; depth > 0 && i <= MAX_CONTINUATION_LINES; i++) {
+  let commented = head.commented;
+  for (let i = 1; depth > 0 && i <= maxLines; i++) {
     const next = lines[line - 1 + i];
     if (next === undefined) break;
     const cont = scanStatementLine(next, hash);
     clean += ` ${cont.clean}`;
     depth += cont.net;
+    commented ||= cont.commented;
   }
-  return analyzeStatement(clean);
+  return { ...analyzeStatement(clean), commented };
 }
 
 /** Characters that can appear inside a callee or receiver name. `$` is one in
@@ -2382,8 +2402,25 @@ function callSiteFor(st: Statement, callee: string, receiver?: string): CallSite
   return only;
 }
 
+/** Interpolation inside a literal: `${x}`, `$x`, `#{x}`, `\\(x)`. `$1` is a placeholder. */
+const INTERPOLATED = /\$[{A-Za-z_]|#\{|\\\(/;
+
+/**
+ * Is the interpreted value of this call constant? A block comment is cut from the
+ * window before it is read, and one inside a multi-line literal could carry the
+ * interpolation away with it, so a statement that had one proves nothing.
+ */
+function isConstantCall(rule: Extract<SinkRefutation, { by: "constant" }>, lines: readonly string[], c: Call, langId: string): boolean {
+  const st = statementAt(lines, c.line, langId, MAX_LITERAL_LINES);
+  const site = callSiteFor(st, c.callee, c.receiver);
+  if (!site?.literals || st.commented) return false;
+  const constant = (v: string | undefined) => v !== undefined && !INTERPOLATED.test(v);
+  const index = rule.at && Object.hasOwn(rule.at, c.callee) ? rule.at[c.callee] : rule.index;
+  return index === undefined ? site.literals.every(constant) : constant(site.literals[index]);
+}
+
 /** Does this call show, structurally, that the rule does not apply to it? */
-function refutes(rule: SinkRefutation, site: CallSite, ctx: RefutationContext): boolean {
+function refutes(rule: Exclude<SinkRefutation, { by: "constant" }>, site: CallSite, ctx: RefutationContext): boolean {
   if (rule.by === "receiver") return chainProves(rule.types, site.chain, ctx);
   // The literal speaks for the call only once the chain has proven WHOSE
   // `getInstance` this is: a strong transformation handed to `evil.Cipher`, or to
@@ -2463,6 +2500,8 @@ const sanitizerByLang = new WeakMap<readonly SanitizerRule[], Map<string, Saniti
  * @param lines The file's lines, for `refutedBy`. Only rules that declare one
  * read them, and only for the statement they matched. Omitted ⇒ no refutation
  * gate, byte-identical to before this param existed.
+ * @param opts.keepConstant Keep calls whose interpreted value is a literal: they
+ * are no candidates, but they show where parameterized queries are.
  */
 export function findSinks(
   lang: LangSpec,
@@ -2471,6 +2510,7 @@ export function findSinks(
   imports?: readonly { spec: string }[],
   localDefs?: ReadonlySet<string>,
   lines?: readonly string[],
+  opts: { keepConstant?: boolean } = {},
 ): SinkHit[] {
   const byCallee = sinkIndex(extraSinks && extraSinks.length ? mergedSinks(extraSinks) : SINKS);
   const out: SinkHit[] = [];
@@ -2538,7 +2578,9 @@ export function findSinks(
       // not what the rule claims. Needs the file's lines; without them the rule
       // fires exactly as before, and so does a call that cannot be attributed.
       if (rule.jsFirstArgument && lines && lang.id === "javascript" && jsArgumentRefutes(rule, lines, c, specs)) continue;
-      if (rule.refutedBy && lines) {
+      if (rule.refutedBy?.by === "constant") {
+        if (!opts.keepConstant && lines && isConstantCall(rule.refutedBy, lines, c, lang.id)) continue;
+      } else if (rule.refutedBy && lines) {
         if (!siteRead) {
           site = callSiteFor(statement(c.line), c.callee, c.receiver);
           siteRead = true;
