@@ -11,6 +11,7 @@ export const govulncheck: ToolAdapter = {
   name: "govulncheck",
   category: "dep",
   streaming: true,
+  network: true, // reads vuln.go.dev on every run
   argv: () => ["-json", "./..."],
   // `-json` exits 0 with or without findings. It prints its config line BEFORE
   // loading the packages, so a module that does not build still leaves output.

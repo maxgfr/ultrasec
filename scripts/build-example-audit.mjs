@@ -12,7 +12,8 @@
 // assets/example-audit/ and are fed back in: CONTEXT.md, verdicts.json,
 // REVALIDATE.json, NARRATIVE.json. Everything else is engine output.
 //
-// Pure Node, no deps, no network (`--tools none --offline`).
+// Pure Node, no deps. The network is asked for one thing, the pinned grammars, and
+// only on a machine that does not have them (`--tools none --no-enrich`).
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
@@ -92,7 +93,8 @@ try {
   // CONTEXT.md must be in place before any worklist is emitted — every stage reasons with it.
   writeFileSync(join(run, "CONTEXT.md"), readFileSync(join(outDir, "CONTEXT.md"), "utf8"));
 
-  ultrasec("scan", "--repo", SANITIZED_REPO, "--out", "run", "--tools", "none", "--offline");
+  // Not `--offline`: without the grammars the findings are the regex tier's, not these.
+  ultrasec("scan", "--repo", SANITIZED_REPO, "--out", "run", "--tools", "none", "--no-enrich");
   ultrasec("verify", "--run", "run");
   writeFileSync(join(run, "verdicts.json"), readFileSync(join(outDir, "verdicts.json"), "utf8"));
   ultrasec("verify", "--apply", join(run, "verdicts.json"), "--run", "run");

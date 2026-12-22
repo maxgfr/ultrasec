@@ -3,6 +3,7 @@ import type { ToolAdapter } from "./run.js";
 import { makeToolFinding, normalizeSeverity } from "./normalize.js";
 import { walk } from "../walk.js";
 import { PartialToolReportError } from "./partial-report.js";
+import { exitProblem } from "./report-check.js";
 
 // gosec → Go security checker, stdlib-aware in ways generic SAST is not:
 // `math/rand` where crypto/rand is required, `tls.Config{InsecureSkipVerify:true}`,
@@ -22,6 +23,11 @@ export const gosec: ToolAdapter = {
   // already asks instead, and skip cleanly.
   applicable: (repo) => (walk(repo).some((f) => /\.go$/i.test(f.rel)) ? null : "no Go sources"),
   argv: () => ["-fmt", "json", "-no-fail", "./..."],
+  // `-no-fail` exits 0 whatever it finds; `parse` reports the packages it could not load.
+  report(_raw, exit) {
+    const failed = exitProblem(exit, [1]);
+    return failed ? { failed } : {};
+  },
   parse(raw): Finding[] {
     const data = JSON.parse(raw) as any;
     if (!data || !Array.isArray(data.Issues)) throw new Error("gosec did not return a valid Issues report");

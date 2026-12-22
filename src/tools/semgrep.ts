@@ -46,6 +46,7 @@ export const semgrep: ToolAdapter = {
   // The semgrep/semgrep image entrypoint is NOT `semgrep`, so the runner prepends it.
   dockerImage: "semgrep/semgrep:latest",
   dockerEntrypointIsTool: false,
+  network: true, // `--config auto` downloads its rules on every run
   argv: (target) => ["scan", "--json", "--quiet", "--config", "auto", target],
   report: semgrepReport,
   parse: (raw) => parseSemgrep("semgrep", raw),
@@ -54,6 +55,7 @@ export const semgrep: ToolAdapter = {
 export const opengrep: ToolAdapter = {
   name: "opengrep",
   category: "sast",
+  network: true, // as semgrep: the rules come from the registry
   // No official OpenGrep image yet (only broken third-party ones) — native-only.
   argv: (target) => ["scan", "--json", "--quiet", "--config", "auto", target],
   report: semgrepReport,

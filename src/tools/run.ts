@@ -228,6 +228,27 @@ export const TIMEOUT_MS = 300_000;
 export const MAX_BUFFER = 64 * 1024 * 1024;
 const MOUNT = "/work";
 
+/**
+ * What keeps a scanner that can work from a local database off the network: no
+ * database refresh, no check for a new release, no module download. Set for
+ * every tool under `--offline`; each one ignores the variables it does not know,
+ * which is what a flag an older version lacks would not do. A tool with no such
+ * mode declares `network` and is skipped instead.
+ */
+export const OFFLINE_ENV: Readonly<Record<string, string>> = {
+  TRIVY_OFFLINE_SCAN: "true",
+  TRIVY_SKIP_DB_UPDATE: "true",
+  TRIVY_SKIP_JAVA_DB_UPDATE: "true",
+  TRIVY_SKIP_CHECK_UPDATE: "true",
+  TRIVY_SKIP_VERSION_CHECK: "true",
+  TRIVY_DISABLE_TELEMETRY: "true",
+  GRYPE_DB_AUTO_UPDATE: "false",
+  GRYPE_CHECK_FOR_APP_UPDATE: "false",
+  SYFT_CHECK_FOR_APP_UPDATE: "false",
+  GOPROXY: "off",
+  GOTOOLCHAIN: "local",
+};
+
 interface ExecResult {
   stdout: string;
   failed: boolean;
@@ -251,9 +272,10 @@ interface ExecResult {
  *   is handed to the adapter's `report`, which knows its own codes.
  * - `useStderr` returns fd 2 as the report (cppcheck writes there by convention).
  */
-function execAsync(name: string, args: string[], cwd: string, useStderr = false, timeout = TIMEOUT_MS): Promise<ExecResult> {
+function execAsync(name: string, args: string[], cwd: string, useStderr = false, timeout = TIMEOUT_MS, offline = false): Promise<ExecResult> {
+  const env = offline ? { ...process.env, ...OFFLINE_ENV } : process.env;
   return new Promise((resolve) => {
-    execFile(name, args, { cwd, encoding: "utf8", timeout, maxBuffer: MAX_BUFFER, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(name, args, { cwd, env, encoding: "utf8", timeout, maxBuffer: MAX_BUFFER, windowsHide: true }, (error, stdout, stderr) => {
       const out = String(stdout ?? "");
       const errText = String(stderr ?? "");
       const exit: ExitInfo = { code: (error as { code?: number | string } | null)?.code ?? (error ? "unknown" : 0), stderr: errText };
@@ -404,7 +426,7 @@ async function runNative(adapter: ToolAdapter, repo: string, ctx: RunContext): P
   const run = (c: RunContext) =>
     staged(adapter, repo, c, async (target) => {
       const args = target === repo ? argv : (buildArgv(adapter, repo, target, c) ?? argv);
-      return execAsync(cmd[0]!, [...cmd.slice(1), ...args], target, adapter.stderr, c.timeoutMs);
+      return execAsync(cmd[0]!, [...cmd.slice(1), ...args], target, adapter.stderr, c.timeoutMs, c.offline);
     });
   const result = await withHistoryFallback(adapter, ctx, run);
   // Only a run that actually produced a report is worth replaying: a failure
@@ -490,7 +512,7 @@ async function runEachWorkspace(adapter: ToolAdapter, repo: string, cmd: string[
     }
     let exec: ExecResult;
     try {
-      exec = await execAsync(cmd[0]!, [...cmd.slice(1), ...(prepared?.argv ?? argv)], dir, adapter.stderr);
+      exec = await execAsync(cmd[0]!, [...cmd.slice(1), ...(prepared?.argv ?? argv)], dir, adapter.stderr, ctx.timeoutMs, ctx.offline);
     } finally {
       prepared?.dispose?.();
     }
@@ -546,7 +568,9 @@ async function runDocker(adapter: ToolAdapter, repo: string, ctx: RunContext): P
       c,
       async (mount) => {
         const inner = (adapter.dockerEntrypointIsTool === false ? [adapter.name] : []).concat(buildArgv(adapter, repo, MOUNT, c) ?? argv);
-        const args = ["run", "--rm", "--pull", "always", "-v", `${mount}:${MOUNT}`, "-w", MOUNT, image, ...inner];
+        // Offline: the image already here, in a container with no network at all.
+        const net = c.offline ? ["--pull", "never", "--network", "none"] : ["--pull", "always"];
+        const args = ["run", "--rm", ...net, "-v", `${mount}:${MOUNT}`, "-w", MOUNT, image, ...inner];
         return execAsync("docker", args, repo, adapter.stderr, c.timeoutMs);
       },
       true,

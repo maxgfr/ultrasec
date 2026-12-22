@@ -12,7 +12,9 @@ export const osvScanner: ToolAdapter = {
   category: "dep",
   dockerImage: "ghcr.io/google/osv-scanner:latest",
   // v2 CLI: `scan source` walks a directory for lockfiles/manifests. JSON → stdout.
-  argv: (target) => ["scan", "source", "--recursive", "--format", "json", target],
+  // It queries osv.dev unless told to use the database downloaded earlier; with
+  // neither, it says so and fails.
+  argv: (target, ctx) => ["scan", "source", ...(ctx?.offline ? ["--offline"] : []), "--recursive", "--format", "json", target],
   nothingToScan: {
     pattern: /No package sources found/,
     note: "no lockfile or manifest osv-scanner reads (checked the root and its subdirectories)",

@@ -3,7 +3,7 @@ import type { Finding, Severity } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding } from "./normalize.js";
 import { walk } from "../walk.js";
-import { jsonReport } from "./report-check.js";
+import { completeReport } from "./report-check.js";
 
 // hadolint → Dockerfile linter with ShellCheck embedded, so it audits the bash
 // inside `RUN` instructions — something neither trivy misconfig nor checkov do.
@@ -32,7 +32,7 @@ export const hadolint: ToolAdapter = {
     walk(repo)
       .map((f) => f.rel)
       .filter(isDockerfile),
-  report: (raw) => jsonReport(raw, Array.isArray),
+  report: (raw, exit) => completeReport(raw, exit, [1], Array.isArray),
   parse(raw): Finding[] {
     const arr = JSON.parse(raw || "[]") as any;
     if (!Array.isArray(arr)) return [];

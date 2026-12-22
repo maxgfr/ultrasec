@@ -246,6 +246,8 @@ adapter needs beyond `argv`/`parse`:
   **not** appended to argv (see `pip-audit.ts`).
 - **`network`** — `true`, or a function answering per-run, when the tool hits the
   network on every invocation (registry/feed queries); skipped under `--offline`.
+  A tool that also works from a local database is not `network`: it takes its
+  offline switch from `ctx.offline` in `argv`, or from `OFFLINE_ENV` in `run.ts`.
 
 **Tool takes no positional file args (it scans by flag/config, not a path list)?
 Use `applicable`, not `enumerate`** — `enumerate` is only for tools that scan

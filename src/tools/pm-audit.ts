@@ -5,7 +5,7 @@ import type { Finding } from "../types.js";
 import type { RunContext, ToolAdapter } from "./run.js";
 import { makeToolFinding, normalizeSeverity, firstCwe, cvesIn, parseJsonStream } from "./normalize.js";
 import { detect } from "./registry.js";
-import { hasKey, jsonReport, packageManagerError, yarnReport } from "./report-check.js";
+import { completeReport, hasKey, packageManagerError, yarnReport } from "./report-check.js";
 import { findManifestDirs } from "../walk.js";
 
 const NPM_LOCKFILES = ["package-lock.json", "npm-shrinkwrap.json"] as const;
@@ -166,7 +166,8 @@ export const npmAudit: ToolAdapter = {
   applicable: (repo) => (findManifestDirs(repo, NPM_LOCKFILES).length ? null : "no package-lock.json (checked the root and its subdirectories)"),
   workspaces: (repo) => findManifestDirs(repo, NPM_LOCKFILES),
   argv: () => ["audit", "--json"],
-  report: (raw) => jsonReport(raw, hasKey("auditReportVersion", "advisories", "vulnerabilities"), packageManagerError),
+  // Exit 1 is "vulnerabilities found" — or a refused audit, which `packageManagerError` names.
+  report: (raw, exit) => completeReport(raw, exit, [1], hasKey("auditReportVersion", "advisories", "vulnerabilities"), packageManagerError),
   parse(raw, repo, ctx): Finding[] {
     const data = parseJson(raw);
     if (!data || typeof data !== "object") return [];
@@ -185,7 +186,7 @@ export const pnpmAudit: ToolAdapter = {
   applicable: (repo) => (findManifestDirs(repo, PNPM_LOCKFILES).length ? null : "no pnpm-lock.yaml (checked the root and its subdirectories)"),
   workspaces: (repo) => findManifestDirs(repo, PNPM_LOCKFILES),
   argv: () => ["audit", "--json"],
-  report: (raw) => jsonReport(raw, hasKey("advisories"), packageManagerError),
+  report: (raw, exit) => completeReport(raw, exit, [1], hasKey("advisories"), packageManagerError),
   parse(raw, _repo, ctx): Finding[] {
     const data = parseJson(raw);
     if (!data || typeof data !== "object") return [];

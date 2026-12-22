@@ -172,7 +172,7 @@ export async function callTool(name: string, args: Record<string, unknown>, defa
       // scan falls back to regex extraction, which finds materially fewer
       // candidates. That is information the caller must carry into its
       // confidence.
-      await warmGrammars({ label: "ultrasec" });
+      await warmGrammars({ label: "ultrasec", pull: !bool(args.offline) });
     }
     return dispatch(name, args, repo, run);
   });

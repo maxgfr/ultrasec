@@ -6,7 +6,7 @@ import type { Finding } from "../types.js";
 import { findManifestDirs } from "../walk.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding } from "./normalize.js";
-import { hasKey, jsonReport, notAnalysed } from "./report-check.js";
+import { completeReport, hasKey, notAnalysed } from "./report-check.js";
 
 const PY_MANIFESTS = ["requirements.txt", "uv.lock"] as const;
 
@@ -62,8 +62,9 @@ export const pipAudit: ToolAdapter = {
     if (typeof exported === "string") return exported;
     return { argv: ["-r", exported.file, "--no-deps", "--disable-pip", "-f", "json", "--progress-spinner", "off"], dispose: exported.dispose };
   },
-  report(raw) {
-    const base = jsonReport(raw, (v) => Array.isArray(v) || hasKey("dependencies")(v));
+  report(raw, exit) {
+    // Exit 1 is "vulnerabilities found".
+    const base = completeReport(raw, exit, [1], (v) => Array.isArray(v) || hasKey("dependencies")(v));
     if (base.failed) return base;
     const data = JSON.parse(raw);
     const skipped = (Array.isArray(data) ? data : (data.dependencies ?? [])).filter((d: any) => d?.skip_reason);

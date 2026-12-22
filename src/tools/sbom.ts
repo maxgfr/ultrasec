@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { detect } from "./registry.js";
-import { TIMEOUT_MS, MAX_BUFFER } from "./run.js";
+import { OFFLINE_ENV, TIMEOUT_MS, MAX_BUFFER } from "./run.js";
 
 // syft (Anchore, pairs with grype) generates a CycloneDX SBOM once per scan — a
 // dossier deliverable in its own right, AND faster input for the adapters that
@@ -57,11 +57,12 @@ export function syftExcludeArgs(repo: string, outDir: string): string[] {
  * "no SBOM this run" and every consumer already tolerates `ctx.sbom` being
  * unset.
  */
-export function generateSbom(repo: string, outDir: string): SbomResult {
+export function generateSbom(repo: string, outDir: string, offline = false): SbomResult {
   if (!detect("syft").installed) return { note: "syft not installed — no SBOM" };
   try {
     const stdout = execFileSync("syft", [repo, "-o", "cyclonedx-json", "-q", ...syftExcludeArgs(repo, outDir)], {
       encoding: "utf8",
+      env: offline ? { ...process.env, ...OFFLINE_ENV } : process.env,
       timeout: TIMEOUT_MS,
       maxBuffer: MAX_BUFFER,
       stdio: ["ignore", "pipe", "ignore"],

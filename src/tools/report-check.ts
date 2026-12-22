@@ -62,6 +62,24 @@ export function jsonReport(raw: string, isReport: (v: unknown) => boolean, error
   return isReport(value) ? {} : { failed: `not a report this scanner writes: ${clip200(raw)}` };
 }
 
+/**
+ * A whole report AND an exit code the tool uses for a finished scan. A process
+ * killed or crashed after flushing valid JSON — a wrapper that exits 127, an
+ * out-of-memory kill — has not finished, whatever it printed first.
+ */
+export function completeReport(
+  raw: string,
+  exit: ExitInfo,
+  findingsCodes: readonly number[],
+  isReport: (v: unknown) => boolean,
+  errorOf?: (v: unknown) => string | undefined,
+): ReportVerdict {
+  const base = jsonReport(raw, isReport, errorOf);
+  if (base.failed) return base;
+  const failed = exitProblem(exit, findingsCodes);
+  return failed ? { failed } : {};
+}
+
 export const hasKey =
   (...keys: string[]) =>
   (v: unknown): boolean =>
@@ -105,5 +123,8 @@ export function yarnReport(raw: string, exit: ExitInfo, berry: boolean): ReportV
     const exited = exitProblem(exit, lines.some((l) => typeof l.value === "string") ? [1] : []);
     return exited ? { failed: exited } : {};
   }
-  return lines.some((l) => l.type === "auditSummary" || l.type === "auditAdvisory") ? {} : { failed: "yarn audit ended without a summary" };
+  // Classic exits with a bit mask of the severities found: 1 to 31.
+  const exited = typeof exit.code === "number" && exit.code >= 0 && exit.code <= 31 ? undefined : exitProblem(exit);
+  if (exited) return { failed: exited };
+  return lines.some((l) => l.type === "auditSummary") ? {} : { failed: "yarn audit ended without a summary" };
 }
