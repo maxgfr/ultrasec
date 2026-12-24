@@ -51,6 +51,9 @@ const ASSIGNED_FIELD = new RegExp(`(?<![\\w.-])(${SECRET_NAME})(\\s?=\\s?)("[^"]
 /** `name: value` in a message. Prose uses the same punctuation, so the value has to be one word that is not an outcome. */
 const NAMED_IN_TEXT = new RegExp(`(?<![\\w.-])(${SECRET_NAME})(\\s?:\\s?)("[^"]+(?:"|$)|'[^']+(?:'|$)|[^\\s"'&;,)}\\]{[]+)`, "gi");
 
+/** Every name above has one of these in it. Most lines have none, and need no look at their fields. */
+const MAY_NAME_A_SECRET = /pass|pwd|secret|credential|key|token|authorization|cookie|session|x-auth/i;
+
 /** Words that follow a credential's name without being one: nothing to mask, nothing leaked. */
 const NOT_A_SECRET =
   /^["'\\]*(?:|null|nil|none|undefined|true|false|yes|no|empty|unset|missing|required|optional|expired|invalid|valid|incorrect|wrong|rejected|refused|denied|failed|failure|error|accepted|ok|changed|updated|reset|created|deleted|revoked|not|is|for|from|n\/a|-|\*+|x{3,}|\[?(?:redacted|masked|filtered|hidden|removed)\]?)["'\\]*$/i;
@@ -141,7 +144,7 @@ export function redact(line: string, opts: { source?: boolean } = {}): RedactRes
   };
   const maskJson = (m: string, q: string, name: string, sep: string, value: string): string => mask(m, `${q}${name}${q}${sep}`, name, value, q);
   const maskPlain = (m: string, name: string, sep: string, value: string): string => mask(m, `${name}${sep}`, name, value);
-  if (!opts.source) {
+  if (!opts.source && MAY_NAME_A_SECRET.test(redacted)) {
     redacted = redacted
       .replace(JSON_FIELD, maskJson)
       .replace(ESCAPED_JSON_FIELD, maskJson)
@@ -149,6 +152,7 @@ export function redact(line: string, opts: { source?: boolean } = {}): RedactRes
       .replace(NAMED_IN_TEXT, maskPlain);
   }
   for (const p of PII_PATTERNS) {
+    if (p.kind === "email" && !redacted.includes("@")) continue;
     if (p.kind === "credit-card") {
       redacted = redacted.replace(p.re, (m) => {
         if (!luhn(m)) return m; // not a valid card number — leave it alone
