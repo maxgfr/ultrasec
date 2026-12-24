@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { readText } from "./walk.js";
 import type { RepoScan } from "./scan.js";
-import { enclosingSymbol } from "./scan.js";
+import { innermostSymbol } from "./scan.js";
 import { langForFile, type Sym } from "./lang.js";
 import { findSources } from "./catalog.js";
 import { AUTH_MARKER, THROTTLE_MARKER } from "./context.js";
@@ -431,7 +431,7 @@ export function buildGuardMatrix(
     // symbol (module-level `req` handling, a bare script) groups under the file.
     const byHandler = new Map<string, { line: number; kinds: Set<string>; reads: number; handler?: string }>();
     for (const s of sources) {
-      const symbol = enclosingSymbol(file.symbols, s.line);
+      const symbol = innermostSymbol(file.symbols, s.line);
       const handler = symbol?.name;
       const key = symbol ? `${symbol.name}:${symbol.line}` : MODULE_SCOPE;
       const at = byHandler.get(key);

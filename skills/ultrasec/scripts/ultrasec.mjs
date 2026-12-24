@@ -32348,9 +32348,9 @@ function localDefNames(symbols) {
   return names;
 }
 function enclosingSymbolName(symbols, line2) {
-  return enclosingSymbol2(symbols, line2)?.name;
+  return innermostSymbol(symbols, line2)?.name;
 }
-function enclosingSymbol2(symbols, line2) {
+function innermostSymbol(symbols, line2) {
   let best;
   for (const s of symbols) {
     if (REFERENCE_KINDS9.has(s.kind)) continue;
@@ -36870,7 +36870,7 @@ var SENSITIVE_NAME_RE = /\b(pass(word|wd)?|secret|token|api[_-]?key|authorizatio
 function severityRank4(s) {
   return SEVERITIES2.indexOf(s);
 }
-function enclosingSymbol3(file, line2) {
+function enclosingSymbol2(file, line2) {
   let best;
   for (const s of file.symbols) if (s.line <= line2 && (!best || s.line > best.line)) best = s;
   return best?.name;
@@ -36899,7 +36899,7 @@ function enumerateSensitiveLogCandidates(scan2, opts = {}) {
         title: `Sensitive data logged via ${sink.callee}()`,
         severity: "medium",
         confidence: "low",
-        sink: { file: file.rel, line: sink.line, kind: "log", symbol: enclosingSymbol3(file, sink.line) },
+        sink: { file: file.rel, line: sink.line, kind: "log", symbol: enclosingSymbol2(file, sink.line) },
         message: `Possible sensitive-data log write at ${file.rel}:${sink.line} (${reasons.join("; ")}): \`${truncateEvidence(redactSecrets(redacted.trim()))}\`. Verify this isn't a live credential/PII before it ships to a log sink \u2014 redact or drop the field. A CRLF-stripping logger or redaction middleware already in place downgrades this to a hardening note.`,
         tool: "ultrasec",
         references: [cweUrl("CWE-532")],
@@ -48647,7 +48647,7 @@ function buildGuardMatrix(scan2, lens = "auth", extraMarkers = [], opts = {}) {
     }
     const byHandler = /* @__PURE__ */ new Map();
     for (const s of sources) {
-      const symbol2 = enclosingSymbol2(file.symbols, s.line);
+      const symbol2 = innermostSymbol(file.symbols, s.line);
       const handler = symbol2?.name;
       const key = symbol2 ? `${symbol2.name}:${symbol2.line}` : MODULE_SCOPE;
       const at2 = byHandler.get(key);
