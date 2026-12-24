@@ -35480,6 +35480,7 @@ function locationsOf(f) {
   for (const p of f.path ?? []) if (p.file) out2.push(p.file);
   return out2;
 }
+var claimsCredential = (f) => f.category === "secret" || f.cwe?.toUpperCase() === "CWE-798";
 var RULES17 = [
   {
     id: "encrypted-at-rest",
@@ -35505,7 +35506,7 @@ var RULES17 = [
     // A SAST finding on a sealed-secret file that claims something ELSE — a
     // malformed manifest, a bad apiVersion — carries a different CWE and is
     // still left at full severity, which is what the original note meant.
-    matches: (f, repo, ctx) => (f.category === "secret" || f.cwe?.toUpperCase() === "CWE-798") && !!f.sink?.file && !!shapeOf(ctx, repo, f.sink.file, f.sink.line, f.atCommit)
+    matches: (f, repo, ctx) => claimsCredential(f) && !!f.sink?.file && !!shapeOf(ctx, repo, f.sink.file, f.sink.line, f.atCommit)
   },
   {
     id: "test-only-path",
@@ -35568,7 +35569,9 @@ var RULES17 = [
     matches: (f, repo, ctx) => {
       if (f.category === "dep" || !f.sink?.file) return false;
       const line2 = lineAt(ctx, repo, f.sink.file, f.sink.line, f.atCommit);
-      return !!line2 && (PATTERN_METADATA.test(line2) || BARE_REGEX_LINE.test(line2) || WHOLE_LINE_COMMENT.test(line2));
+      if (!line2) return false;
+      if (claimsCredential(f)) return BARE_REGEX_LINE.test(line2);
+      return PATTERN_METADATA.test(line2) || BARE_REGEX_LINE.test(line2) || WHOLE_LINE_COMMENT.test(line2);
     }
   },
   {

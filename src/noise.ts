@@ -105,6 +105,9 @@ function locationsOf(f: Finding): string[] {
   return out;
 }
 
+/** "There is a credential on this line", whichever tool says it. */
+const claimsCredential = (f: Finding): boolean => f.category === "secret" || f.cwe?.toUpperCase() === "CWE-798";
+
 const RULES: NoiseRule[] = [
   {
     id: "encrypted-at-rest",
@@ -130,8 +133,7 @@ const RULES: NoiseRule[] = [
     // A SAST finding on a sealed-secret file that claims something ELSE — a
     // malformed manifest, a bad apiVersion — carries a different CWE and is
     // still left at full severity, which is what the original note meant.
-    matches: (f, repo, ctx) =>
-      (f.category === "secret" || f.cwe?.toUpperCase() === "CWE-798") && !!f.sink?.file && !!shapeOf(ctx, repo, f.sink.file, f.sink.line, f.atCommit),
+    matches: (f, repo, ctx) => claimsCredential(f) && !!f.sink?.file && !!shapeOf(ctx, repo, f.sink.file, f.sink.line, f.atCommit),
   },
   {
     id: "test-only-path",
@@ -201,7 +203,11 @@ const RULES: NoiseRule[] = [
       // asks about ONE cited line.
       if (f.category === "dep" || !f.sink?.file) return false;
       const line = lineAt(ctx, repo, f.sink.file, f.sink.line, f.atCommit);
-      return !!line && (PATTERN_METADATA.test(line) || BARE_REGEX_LINE.test(line) || WHOLE_LINE_COMMENT.test(line));
+      if (!line) return false;
+      // Nobody has to run a line to read the key that is on it: only a regex, which
+      // holds the shape of a credential and not one, clears a credential claim.
+      if (claimsCredential(f)) return BARE_REGEX_LINE.test(line);
+      return PATTERN_METADATA.test(line) || BARE_REGEX_LINE.test(line) || WHOLE_LINE_COMMENT.test(line);
     },
   },
   {

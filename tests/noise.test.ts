@@ -223,6 +223,16 @@ describe("pattern-declaration", () => {
     expect(classifyNoise(f, repo)).toBeUndefined();
   });
 
+  it("does NOT demote a credential for sitting in a comment or a description", () => {
+    for (const line of ['  // const key = "AKIAIOSFODNN7EXAMPLE";', "  # AWS_SECRET=wJalrXUtnFEMIK7MDENG", '  description: "AKIAIOSFODNN7EXAMPLE",']) {
+      const { repo, f } = repoWith(line);
+      expect(classifyNoise({ ...f, category: "secret" }, repo), line).toBeUndefined();
+      expect(classifyNoise({ ...f, category: "sast", cwe: "CWE-798" }, repo), line).toBeUndefined();
+    }
+    const { repo, f } = repoWith("  /AKIA[0-9A-Z]{16}/,");
+    expect(classifyNoise({ ...f, category: "secret" }, repo)).toBe("pattern-declaration");
+  });
+
   it("does NOT demote a dependency advisory", () => {
     const { repo } = repoWith('  note: "alg: none",');
     const dep = finding({ category: "dep", sink: { file: "rules.ts", line: 2 } });
