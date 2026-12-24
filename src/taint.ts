@@ -284,6 +284,15 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
       const queue: Frame[] = [start];
       const visited = new Set<string>([`${file.rel}#${sinkSym ?? sink.line}`]);
 
+      /** Close a path at the nearest source at/above the line a frame was entered by. */
+      const close = (fr: Frame, ownOnly = false): void => {
+        const above = sourcesOf(fr.file).filter((s) => s.line <= fr.entryLine);
+        if (!above.length) return;
+        const nearest = above.reduce((a, b) => (b.line > a.line ? b : a));
+        if (ownOnly && classifySourceScope(byRel.get(fr.file)!.symbols, nearest.line, fr.entryLine, unitsOf(fr.file)) !== "symbol") return;
+        emit(sink, file.rel, sinkSym, nearest, fr.file, fr.hops, fr.entryLine);
+      };
+
       // A read pointer instead of `shift()`: same FIFO order, no O(n) re-index
       // of the array on every pop.
       let head = 0;
@@ -293,11 +302,7 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
         // A source at/above the entry line in this frame's file closes a path.
         // The nearest one wins; `emit` records how it is scoped relative to the
         // frame, since "same file" and "same function" are very different claims.
-        const above = sourcesOf(fr.file).filter((s) => s.line <= fr.entryLine);
-        if (above.length) {
-          const nearest = above.reduce((a, b) => (b.line > a.line ? b : a));
-          emit(sink, file.rel, sinkSym, nearest, fr.file, fr.hops, fr.entryLine);
-        }
+        close(fr);
 
         if (fr.depth >= MAX_DEPTH || !fr.sym) continue;
 
@@ -355,10 +360,16 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
           if (!sameLanguage(caller.file, fr.file)) continue;
           if (!linksTo(caller.file, fr.file)) continue;
           const key = `${caller.file}#${caller.symbol ?? caller.line}`;
-          if (visited.has(key)) continue;
-          visited.add(key);
           const hop: PathStep = { file: caller.file, line: caller.line, symbol: caller.symbol, why: `calls ${fr.sym}()` };
-          queue.push({ file: caller.file, sym: caller.symbol, entryLine: caller.line, hops: [hop, ...fr.hops], depth: fr.depth + 1 });
+          const frame: Frame = { file: caller.file, sym: caller.symbol, entryLine: caller.line, hops: [hop, ...fr.hops], depth: fr.depth + 1 };
+          // The function was walked from its first call. A later call of it has
+          // what the function read in between, so its own sources still count.
+          if (visited.has(key)) {
+            close(frame, true);
+            continue;
+          }
+          visited.add(key);
+          queue.push(frame);
         }
       }
     }
