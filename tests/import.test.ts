@@ -39,6 +39,21 @@ describe("runImport (deepsec → dossier)", () => {
     expect(manifest.toolsRun).toContain("deepsec");
   });
 
+  it("removes only a graph.json that ultrasec wrote", async () => {
+    const file = join(dir, "deepsec.json");
+    writeFileSync(file, sample);
+    const run = join(dir, ".ultrasec");
+    const again = () => runImport(parseArgs(["import", file, "--run", run, "--offline"]));
+    expect(await again()).toBe(0);
+    writeFileSync(join(run, "graph.json"), '{"data":"my chart"}');
+    expect(await again()).toBe(0);
+    expect(readFileSync(join(run, "graph.json"), "utf8")).toBe('{"data":"my chart"}');
+    // The copy an older run left there still goes.
+    writeFileSync(join(run, "graph.json"), '{"files":[],"edges":[],"symbolDefs":{}}');
+    expect(await again()).toBe(0);
+    expect(existsSync(join(run, "graph.json"))).toBe(false);
+  });
+
   it("returns non-zero when the file has no parseable findings", async () => {
     const file = join(dir, "empty.json");
     writeFileSync(file, "[]");

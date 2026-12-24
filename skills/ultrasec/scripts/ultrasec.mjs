@@ -35796,7 +35796,7 @@ function writeDossier(outDir, d) {
   writeFileSync10(join40(outDir, "manifest.json"), JSON.stringify(d.manifest, null, 2));
   writeFileSync10(join40(outDir, "findings.json"), JSON.stringify(d.findings, null, 2));
   writeFileSync10(workPath(outDir, "graph.json"), JSON.stringify(d.graph, null, 2));
-  rmSync7(join40(outDir, "graph.json"), { force: true });
+  if (isOurs(outDir, "graph.json")) rmSync7(join40(outDir, "graph.json"), { force: true });
   writeFileSync10(join40(outDir, "DOSSIER.md"), renderDossierMd(d));
 }
 function emptyGraph() {

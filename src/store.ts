@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { readPath, workDir, workPath } from "./runlayout.js";
+import { isOurs, readPath, workDir, workPath } from "./runlayout.js";
 import { mergeGraphs, type Graph } from "./graph.js";
 import { byStr, carryStageNotes, eprintln } from "./util.js";
 import { redactSecrets } from "./redact.js";
@@ -118,7 +118,7 @@ export function writeDossier(outDir: string, d: Dossier): void {
   // never meant to be opened by a reader — so it lives under `.work/`. A copy an
   // older run left at the top is removed, so the two can never disagree.
   writeFileSync(workPath(outDir, "graph.json"), JSON.stringify(d.graph, null, 2));
-  rmSync(join(outDir, "graph.json"), { force: true });
+  if (isOurs(outDir, "graph.json")) rmSync(join(outDir, "graph.json"), { force: true });
   writeFileSync(join(outDir, "DOSSIER.md"), renderDossierMd(d));
 }
 
