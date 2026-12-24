@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [1.145.1](https://github.com/maxgfr/ultrasec/compare/v1.145.0...v1.145.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **clean:** refuse a --run without a folder ([c09559f](https://github.com/maxgfr/ultrasec/commit/c09559f87412f3a13f5b11002527f6d34c2e65c8))
+* **clean:** refuse a switch value it does not understand ([8d6698b](https://github.com/maxgfr/ultrasec/commit/8d6698b9443f3066282f1bd5db7a8693296a8b73))
+* **correlate:** keep the decision when a finding is merged with a new one ([afbc378](https://github.com/maxgfr/ultrasec/commit/afbc37875db66beb5e36dc4feff9b248373523f8))
+* **guards:** do not say no marker exists when one is outside the handlers ([bed144c](https://github.com/maxgfr/ultrasec/commit/bed144c6d11a7a99546adb85e631a330f6214f09))
+* **guards:** give each of two handlers of the same name its own row ([5c1d9ca](https://github.com/maxgfr/ultrasec/commit/5c1d9ca4f6e8316145f809b0e76f837eed4316b3))
+* **import:** give an id to each of two findings on one line ([27579ce](https://github.com/maxgfr/ultrasec/commit/27579ce972250d0cd6d82bd3152f9bdd624d521f))
+* **import:** keep what the run recorded of its scanners ([9376e20](https://github.com/maxgfr/ultrasec/commit/9376e20c3fee10de7467cf721be30c356e99b657))
+* **noise:** a pointer write or a #define is not a comment ([9340e2a](https://github.com/maxgfr/ultrasec/commit/9340e2ae896655b50b265131851b20f3b4f5e1c0)), closes [#define](https://github.com/maxgfr/ultrasec/issues/define)
+* **noise:** keep the severity of a credential found in a comment ([539bd6b](https://github.com/maxgfr/ultrasec/commit/539bd6b895baa79a097b12192fe169188796e653))
+* **osv:** name a fixed version that is above the installed one ([f8d2fef](https://github.com/maxgfr/ultrasec/commit/f8d2fefa0a6ca2ed3deed21c226af48a6ea3090b))
+* **osv:** use the severity of the advisory when the group has no score ([08f05dd](https://github.com/maxgfr/ultrasec/commit/08f05ddcef88f88fd7233f4ae96f7ebfba4afa9a))
+* **probe:** read a page larger than 256 KiB ([edf6f99](https://github.com/maxgfr/ultrasec/commit/edf6f99acd1a0a23cef20fa119fa6da1a5eb346a))
+* **render:** remove only the reports ultrasec wrote ([af60689](https://github.com/maxgfr/ultrasec/commit/af60689c8efb34b7b66e9f660caa0f0a708be629))
+* **revalidate:** find the new path of a file renamed in a sub-folder ([c7a6e70](https://github.com/maxgfr/ultrasec/commit/c7a6e70b3346d2935e716df902353bfec553e1f3))
+* **scan:** refuse a --scope or --include that matches no file ([6a8662e](https://github.com/maxgfr/ultrasec/commit/6a8662e337cb56012ac1787a06e24139fe53cd3c))
+* **scan:** scan the changed files of a sub-folder, and those with accented names ([b3aa42b](https://github.com/maxgfr/ultrasec/commit/b3aa42b33f2eefcbf1048a8708dff25ed9f43444))
+* **secrets:** one encrypted value does not make the whole file encrypted ([278935a](https://github.com/maxgfr/ultrasec/commit/278935a963a0593a9ece6558582df0dfe60cd8c5))
+* **secrets:** read .env.production and the other per-environment files ([c2bdc34](https://github.com/maxgfr/ultrasec/commit/c2bdc346da79fe3d6d6a778fa93079de8d4fea51))
+* **secrets:** report a password in a URI that has no user name ([3dd4b7e](https://github.com/maxgfr/ultrasec/commit/3dd4b7eb9896b17d13798f26a3730e791508003b))
+* **store:** remove only a graph.json that ultrasec wrote ([1b9ecc5](https://github.com/maxgfr/ultrasec/commit/1b9ecc553b83cb33c7dc178de69f8f02bf545aa0))
+
 # [1.145.0](https://github.com/maxgfr/ultrasec/compare/v1.144.0...v1.145.0) (2026-12-24)
 
 
