@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [1.145.3](https://github.com/maxgfr/ultrasec/compare/v1.145.2...v1.145.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **correlate:** name the fix that clears every installed version ([d0a8e0a](https://github.com/maxgfr/ultrasec/commit/d0a8e0adcc9ab19395bd75dab99af477c5734b2a))
+* **correlate:** never fold a ruled finding into an open candidate ([847915d](https://github.com/maxgfr/ultrasec/commit/847915dd916693b347209a1027da8fffeec97005))
+* **deps:** compare pre-release numbers and Go versions by value ([51ab97f](https://github.com/maxgfr/ultrasec/commit/51ab97f66135292a30d86c703342040f8657a232))
+* **logs:** end a line at a newline and nowhere else ([578b2aa](https://github.com/maxgfr/ultrasec/commit/578b2aa3765361b60f04876a044e7dda2df8c9eb))
+* **redact:** mask a quoted secret to its own closing quote ([49e98bd](https://github.com/maxgfr/ultrasec/commit/49e98bdf79d70a6cf3f623a955f053b9ec2da036))
+* **report:** show the main advisory with its own EPSS ([f7acd4d](https://github.com/maxgfr/ultrasec/commit/f7acd4d16205b7b26de2dceabaa43c2ff185c7fa))
+* **scan:** count the severities a merge ends with ([1f0904d](https://github.com/maxgfr/ultrasec/commit/1f0904d6175aee85be8a857d3bd14154dc87e44e))
+* **scan:** keep the coverage warning when a merge read some files only ([39fb8ef](https://github.com/maxgfr/ultrasec/commit/39fb8eff34ac0696cf5e44db89a79eeb84482b05))
+* **scan:** leave out what is in an excluded directory ([c0e0156](https://github.com/maxgfr/ultrasec/commit/c0e0156816df138c8a01c767613aef9fb14d4e0a))
+* **scan:** print how many candidates are shown, not the cap ([79abbea](https://github.com/maxgfr/ultrasec/commit/79abbead12bc3647686fa44ebbc446c5d40cd46d))
+* **store:** leave the previous dossier whole when a write fails ([2e71ec3](https://github.com/maxgfr/ultrasec/commit/2e71ec366022a4f1cb279c1fb8059aba891de025))
+* **store:** say it when a merge meets two findings with one id ([7882280](https://github.com/maxgfr/ultrasec/commit/7882280935e9a6280561cd066e51342d54e07ba0))
+* **taint:** follow a sink's wrapper to its callers in the same file ([4ddf778](https://github.com/maxgfr/ultrasec/commit/4ddf778332e535b86ac3d8295908495c2146c65c))
+* **taint:** look at every call a function makes to a sink's wrapper ([352c9c7](https://github.com/maxgfr/ultrasec/commit/352c9c7d1106191d0789c185a8b6bab3fcd29ab0))
+* **verify:** drop the ground and the argument of a verdict that is replaced ([08f17a7](https://github.com/maxgfr/ultrasec/commit/08f17a744a7db93c17ca3e4b294f684d9d209225))
+* **verify:** keep a later revalidation when the same verdict is applied again ([c6c99bf](https://github.com/maxgfr/ultrasec/commit/c6c99bf8e09d26bf1ff0b7487e165e45583c0784))
+* **verify:** refuse a verdict row whose note is not text ([73e117e](https://github.com/maxgfr/ultrasec/commit/73e117e49d8867c25f5b23e2089c85df0372f5f2))
+
+
+### Performance Improvements
+
+* **audit:** scan the repository once for all the stages of a run ([feab259](https://github.com/maxgfr/ultrasec/commit/feab2593506e207918c102a1c7a2127235560a23))
+* **logs:** look for a named secret only on lines that can name one ([d599b8c](https://github.com/maxgfr/ultrasec/commit/d599b8cc0bff682c09984bde2a46a07fc50e9f9f))
+* **taint:** filter the callers of a wrapper once ([24c251b](https://github.com/maxgfr/ultrasec/commit/24c251bb9d35d2d822b7bfedece4cf0a39db26da))
+
 ## [1.145.2](https://github.com/maxgfr/ultrasec/compare/v1.145.1...v1.145.2) (2026-12-24)
 
 
