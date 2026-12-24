@@ -211,7 +211,7 @@ export function preserveAdjudication(next: Finding, old: Finding): Finding {
   return merged;
 }
 
-export function mergeDossier(prev: Dossier, next: Dossier): Dossier {
+export function mergeDossier(prev: Dossier, next: Dossier, opts: { partial?: boolean } = {}): Dossier {
   const byId = new Map<string, Finding>();
   for (const f of prev.findings) byId.set(f.id, f);
   // Collapsed here, where a later row of one id would silently replace the first.
@@ -233,13 +233,14 @@ export function mergeDossier(prev: Dossier, next: Dossier): Dossier {
 
   const scopes = [...new Set([...(prev.manifest.scopes ?? []), ...(next.manifest.scopes ?? [])])].sort(byStr);
   // Truncation reflects what the MERGED dossier still omits:
-  //  - a SCOPED pass (next has scopes) only re-covered part of the repo, so prev's
+  //  - a SCOPED pass (next has scopes, or `partial`: --include, which the
+  //    manifest does not record as a scope) only re-covered part of the repo, so prev's
   //    cap still applies to the rest → carry it forward (union);
   //  - a FULL re-scan (no scopes) is authoritative for the whole repo, so its own
   //    truncation wins — a complete, uncapped pass CLEARS a stale prior cap.
   const pt = prev.manifest.truncation;
   const nt = next.manifest.truncation;
-  const nextScoped = !!(next.manifest.scopes && next.manifest.scopes.length);
+  const nextScoped = opts.partial || !!next.manifest.scopes?.length;
   const truncation = nextScoped
     ? pt || nt
       ? {

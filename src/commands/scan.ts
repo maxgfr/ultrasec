@@ -547,7 +547,7 @@ export async function runScan(args: ParsedArgs): Promise<number> {
   let final = nextDossier;
   let mergedNote = "";
   if (prev) {
-    final = mergeDossier(prev, nextDossier);
+    final = mergeDossier(prev, nextDossier, { partial: !!include?.length });
     mergedNote = ` · merged into ${prev.findings.length} prior finding(s)`;
     // Re-classify the WHOLE merged set, not just this pass's findings.
     //

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { mergeDossier, countBySeverity, type Dossier } from "../src/store.js";
 import { runScan } from "../src/commands/scan.js";
 import { parseArgs } from "../src/util.js";
@@ -185,6 +185,28 @@ describe("mergeDossier", () => {
 });
 
 describe("scan --merge, end to end", () => {
+  const repoOf = (files: Record<string, string>): string => {
+    const repo = mkdtempSync(join(tmpdir(), "ultrasec-merge-"));
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, rel)), { recursive: true });
+      writeFileSync(join(repo, rel), text);
+    }
+    return repo;
+  };
+  const scanInto = (repo: string, ...extra: string[]) =>
+    runScan(parseArgs(["scan", "--repo", repo, "--out", join(repo, ".ultrasec"), "--no-enrich", "--no-tools", ...extra]));
+  const manifestOf = (repo: string): Manifest => JSON.parse(readFileSync(join(repo, ".ultrasec", "manifest.json"), "utf8"));
+
+  it("a pass over some files only keeps the warning about the ones never read", async () => {
+    const repo = repoOf({ "a/one.js": "f();\n", "b/two.js": "g();\n", "c/three.js": "h();\n" });
+    expect(await scanInto(repo, "--max-files", "1")).toBe(0);
+    expect(manifestOf(repo).truncation?.files).toBe(true);
+    expect(await scanInto(repo, "--merge", "--include", "a/**")).toBe(0);
+    expect(manifestOf(repo).truncation?.files).toBe(true);
+    expect(await scanInto(repo, "--merge")).toBe(0);
+    expect(manifestOf(repo).truncation).toBeUndefined();
+  });
+
   // The whole incident through the real command: a dossier written by the
   // detector before it masked hashes, adjudicated, then merged into.
   it("re-detects a committed hash with the masked evidence and keeps the verdict", async () => {
