@@ -567,7 +567,11 @@ export async function runScan(args: ParsedArgs): Promise<number> {
     final = {
       ...final,
       findings: reNoised.findings,
-      manifest: { ...final.manifest, ...(reNoised.downgraded.length ? { downgraded: reNoised.downgraded } : {}) },
+      manifest: {
+        ...final.manifest,
+        counts: { findings: reNoised.findings.length, bySeverity: countBySeverity(reNoised.findings) },
+        ...(reNoised.downgraded.length ? { downgraded: reNoised.downgraded } : {}),
+      },
     };
   }
   stage("write", `writing the dossier to ${out}…`);

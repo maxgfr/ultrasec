@@ -207,6 +207,18 @@ describe("scan --merge, end to end", () => {
     expect(manifestOf(repo).truncation).toBeUndefined();
   });
 
+  it("counts the severities of the findings it writes", async () => {
+    const repo = repoOf({ "src/a.js": "f();\n", "tests/a.test.js": "g();\n" });
+    expect(await scanInto(repo)).toBe(0);
+    const at = join(repo, ".ultrasec", "findings.json");
+    const old = finding("t1", { category: "sast", tool: "semgrep", sink: { file: "tests/a.test.js", line: 1 } });
+    writeFileSync(at, JSON.stringify([old]));
+    expect(await scanInto(repo, "--merge")).toBe(0);
+    const findings: Finding[] = JSON.parse(readFileSync(at, "utf8"));
+    expect(findings.find((f) => f.id === "t1")!.severity).not.toBe("high");
+    expect(manifestOf(repo).counts).toEqual({ findings: findings.length, bySeverity: countBySeverity(findings) });
+  });
+
   // The whole incident through the real command: a dossier written by the
   // detector before it masked hashes, adjudicated, then merged into.
   it("re-detects a committed hash with the masked evidence and keeps the verdict", async () => {
