@@ -678,7 +678,7 @@ export async function runScan(args: ParsedArgs): Promise<number> {
   }
   if (truncation?.candidates) {
     println(
-      `  ⚠️  showing top ${maxCandidates} of ${truncation.total} candidates — ${truncation.candidates} not shown. Raise --max-candidates or narrow --scope.`,
+      `  ⚠️  showing top ${truncation.total - truncation.candidates} of ${truncation.total} candidates — ${truncation.candidates} not shown. Raise --max-candidates or narrow --scope.`,
     );
   }
   if (truncation?.files) {

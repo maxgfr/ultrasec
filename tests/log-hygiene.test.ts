@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -242,6 +242,16 @@ describe("enumerateSensitiveLogCandidates — default cap (40) engages under rea
     const cwe532 = findings.filter((f) => f.cwe === "CWE-532");
     expect(cwe532).toHaveLength(N);
     expect(manifest.truncation).toBeUndefined();
+  });
+
+  it("the scan summary says how many candidates are shown, not the cap", async () => {
+    const out = mkdtempSync(join(tmpdir(), "ultrasec-log-hygiene-cap-cli-line-"));
+    const printed: string[] = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((c: unknown) => printed.push(String(c)) > 0);
+    await runScan(parseArgs(["scan", "--repo", synthesizeCorpus(), "--out", out, "--no-enrich", "--no-tools", "--log-hygiene"])).finally(() =>
+      spy.mockRestore(),
+    );
+    expect(printed.join("")).toMatch(/showing top 40 of 45 candidates — 5 not shown/);
   });
 
   it("`scan --log-hygiene` without --max-candidates keeps today's behavior unchanged (40 kept, 5 truncated)", async () => {
