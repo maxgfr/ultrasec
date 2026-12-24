@@ -58,6 +58,7 @@ describe("clean — output removal", () => {
   it("keeps what somebody else put in .work/ or cache/, and names it", () => {
     const run = makeRun();
     writeFileSync(join(run, ".work", "cache", "scan-cache.json"), "{}");
+    writeFileSync(join(run, ".work", "cache", "timings.json"), "{}");
     writeFileSync(join(run, ".work", "cache", "mine.txt"), "x");
     mkdirSync(join(run, ".work", "notes"));
     writeFileSync(join(run, ".work", "notes", "a.md"), "x");
@@ -68,7 +69,8 @@ describe("clean — output removal", () => {
     expect(has(run, "findings.json")).toBe(true);
     const { kept } = cleanRunDir(run);
     for (const f of [".work/cache/mine.txt", ".work/notes/a.md", "cache/also-mine.txt"]) expect(has(run, f), f).toBe(true);
-    for (const f of [".work/graph.json", ".work/cache/scan-cache.json", "cache/tools-cache.json"]) expect(has(run, f), f).toBe(false);
+    for (const f of [".work/graph.json", ".work/cache/scan-cache.json", ".work/cache/timings.json", "cache/tools-cache.json"])
+      expect(has(run, f), f).toBe(false);
     expect(kept).toContain(`not ultrasec's  ${join(run, ".work/cache/mine.txt")}`);
   });
 

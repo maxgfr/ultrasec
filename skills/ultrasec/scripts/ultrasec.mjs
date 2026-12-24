@@ -30681,12 +30681,12 @@ var KEPT = /* @__PURE__ */ new Set([...KEPT_FILES, ...LEGACY_DELIVERABLES]);
 var AUTHORED = /* @__PURE__ */ new Set(["CONTEXT.md", "NARRATIVE.json"]);
 var RUN_MARKER = "run.json";
 var WORK_ENTRIES = /* @__PURE__ */ new Set([RUN_MARKER, "graph.json", "cache", "JOURNAL.md", "PACK-SUGGESTIONS.json", "orchestration", ".DS_Store"]);
-var CACHE_ENTRIES = /* @__PURE__ */ new Set(["scan-cache.json", "tools-cache.json", ".DS_Store"]);
+var isCacheEntry = (name2) => name2.endsWith(".json") || name2 === ".DS_Store";
 function strangersIn(dir, entry2) {
-  const known = entry2 === WORK_DIR ? WORK_ENTRIES : entry2 === "cache" ? CACHE_ENTRIES : void 0;
+  const known = entry2 === WORK_DIR ? (n) => WORK_ENTRIES.has(n) : entry2 === "cache" ? isCacheEntry : void 0;
   const path = join33(dir, entry2);
   if (!known || !lstatSync7(path).isDirectory()) return [];
-  return readdirSync4(path).sort().flatMap((n) => known.has(n) ? strangersIn(path, n) : [n]).map((n) => join33(entry2, n));
+  return readdirSync4(path).sort().flatMap((n) => known(n) ? strangersIn(path, n) : [n]).map((n) => join33(entry2, n));
 }
 function readJson2(path) {
   try {
@@ -42775,7 +42775,7 @@ var CACHE_VERSION = 2;
 function cachePath(run2) {
   return workPath(run2, "cache", "scan-cache.json");
 }
-function isCacheEntry(key, v) {
+function isCacheEntry2(key, v) {
   if (!v || typeof v !== "object") return false;
   const e = v;
   if (typeof e.hash !== "string" || e.hash === "") return false;
@@ -42794,7 +42794,7 @@ function loadScanCache(run2) {
     if (!data || data.cacheVersion !== CACHE_VERSION || data.extractorVersion !== EXTRACTOR_VERSION) return /* @__PURE__ */ new Map();
     if (!data.entries || typeof data.entries !== "object" || Array.isArray(data.entries)) return /* @__PURE__ */ new Map();
     const out2 = /* @__PURE__ */ new Map();
-    for (const [k, v] of Object.entries(data.entries)) if (isCacheEntry(k, v)) out2.set(k, v);
+    for (const [k, v] of Object.entries(data.entries)) if (isCacheEntry2(k, v)) out2.set(k, v);
     return out2;
   } catch {
     return /* @__PURE__ */ new Map();

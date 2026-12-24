@@ -108,20 +108,20 @@ export const RUN_MARKER = "run.json";
 /** Everything the engine puts in `.work/`. */
 const WORK_ENTRIES = new Set([RUN_MARKER, "graph.json", "cache", "JOURNAL.md", "PACK-SUGGESTIONS.json", "orchestration", ".DS_Store"]);
 
-/** Everything the engine puts in `cache/`, at the top level before `.work/` existed. */
-const CACHE_ENTRIES = new Set(["scan-cache.json", "tools-cache.json", ".DS_Store"]);
+/** The engine keeps JSON alone in `cache/` (at the top level before `.work/` existed), under names that change with its version. */
+const isCacheEntry = (name: string): boolean => name.endsWith(".json") || name === ".DS_Store";
 
 /**
  * What `dir/entry` holds that ultrasec did not write, for the two folders it
  * fills with files of known names: `.work/` and `cache/`. Paths from `dir`.
  */
 export function strangersIn(dir: string, entry: string): string[] {
-  const known = entry === WORK_DIR ? WORK_ENTRIES : entry === "cache" ? CACHE_ENTRIES : undefined;
+  const known = entry === WORK_DIR ? (n: string) => WORK_ENTRIES.has(n) : entry === "cache" ? isCacheEntry : undefined;
   const path = join(dir, entry);
   if (!known || !lstatSync(path).isDirectory()) return [];
   return readdirSync(path)
     .sort()
-    .flatMap((n) => (known.has(n) ? strangersIn(path, n) : [n]))
+    .flatMap((n) => (known(n) ? strangersIn(path, n) : [n]))
     .map((n) => join(entry, n));
 }
 
