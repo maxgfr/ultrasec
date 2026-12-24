@@ -1,5 +1,4 @@
 import { createReadStream, statSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { relative, sep } from "node:path";
 import { makeToolFinding } from "../tools/normalize.js";
 import { shortHash } from "../util.js";
@@ -9,7 +8,7 @@ import { ATTACK_SIGNATURES, ESCALATION_FAMILIES, FAMILY_CWE, PROBE_PATH_RE, SCAN
 import { PII_PATTERNS, redact, truncateEvidence } from "./secrets.js";
 
 // The streaming engine behind `ultrasec logs`. Reads each file with
-// createReadStream + readline (bounded memory — never reads a whole log into
+// createReadStream, chunk by chunk (bounded memory — never reads a whole log into
 // RAM), runs the deterministic detectors per line, and returns Findings + run
 // stats + a truncation trail that is never silent. Three detector layers share
 // one `RunState` threaded through the whole run (every file, one pass):
@@ -733,6 +732,26 @@ function estimateTotalLines(sizeBytes: number, bytesRead: number, linesRead: num
   return avgBytesPerLine > 0 ? Math.max(linesRead, Math.round(sizeBytes / avgBytesPerLine)) : linesRead;
 }
 
+/**
+ * The lines each read completes. A line ends at LF or CRLF and nowhere else, as
+ * `check`, an editor and `sed -n` count them: `readline` also breaks on a lone
+ * CR and on U+2028/U+2029, which a JSON log may hold unescaped in a message.
+ */
+async function* lineBatches(chunks: AsyncIterable<string>): AsyncGenerator<string[]> {
+  const strip = (l: string): string => (l.endsWith("\r") ? l.slice(0, -1) : l);
+  let held: string[] = []; // the pieces of a line no newline has ended yet
+  for await (const chunk of chunks) {
+    const parts = chunk.split("\n");
+    held.push(parts[0]!);
+    if (parts.length === 1) continue;
+    parts[0] = held.join("");
+    held = [parts.pop()!];
+    yield parts.map(strip);
+  }
+  const last = held.join("");
+  if (last) yield [strip(last)];
+}
+
 async function analyzeFile(absPath: string, relPath: string, opts: AnalyzeOptions, state: RunState): Promise<void> {
   let sizeBytes = 0;
   try {
@@ -742,7 +761,6 @@ async function analyzeFile(absPath: string, relPath: string, opts: AnalyzeOption
   }
 
   const stream = createReadStream(absPath, { encoding: "utf8" });
-  const rl = createInterface({ input: stream, crlfDelay: Infinity });
 
   let fmt: LogFormat | undefined = opts.format;
   const sample: string[] = []; // non-blank lines collected for format voting
@@ -762,24 +780,26 @@ async function analyzeFile(absPath: string, relPath: string, opts: AnalyzeOption
     processEvent(state, relPath, n, parseLine(fmt!, line), opts);
   };
 
-  for await (const raw of rl) {
-    if (state.budgetRemaining <= 0) {
-      stoppedAtBudget = true;
-      break;
-    }
-    lineNo++;
-    state.budgetRemaining--;
+  reading: for await (const batch of lineBatches(stream)) {
+    for (const raw of batch) {
+      if (state.budgetRemaining <= 0) {
+        stoppedAtBudget = true;
+        break reading;
+      }
+      lineNo++;
+      state.budgetRemaining--;
 
-    if (fmt === undefined) {
-      pending.push({ lineNo, raw });
-      if (raw.trim().length > 0) sample.push(raw);
-      if (sample.length < 50) continue;
-      fmt = detectFormat(sample);
-      for (const p of pending) runOne(p.lineNo, p.raw);
-      pending.length = 0;
-      continue;
+      if (fmt === undefined) {
+        pending.push({ lineNo, raw });
+        if (raw.trim().length > 0) sample.push(raw);
+        if (sample.length < 50) continue;
+        fmt = detectFormat(sample);
+        for (const p of pending) runOne(p.lineNo, p.raw);
+        pending.length = 0;
+        continue;
+      }
+      runOne(lineNo, raw);
     }
-    runOne(lineNo, raw);
   }
 
   if (fmt === undefined) {
@@ -789,7 +809,6 @@ async function analyzeFile(absPath: string, relPath: string, opts: AnalyzeOption
     for (const p of pending) runOne(p.lineNo, p.raw);
   }
 
-  rl.close();
   stream.destroy();
 
   if (longLines > 0) {

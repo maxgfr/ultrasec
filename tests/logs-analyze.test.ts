@@ -501,3 +501,45 @@ describe("analyzeLogs — secret/PII leak findings", () => {
     expect(truncation.some((t) => t.includes("secret") && t.includes("5"))).toBe(true);
   });
 });
+
+describe("where a line ends", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "ultrasec-lines-"));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const analyze = async (text: string) => {
+    writeFileSync(join(dir, "app.log"), text);
+    return analyzeLogs([join(dir, "app.log")], { budget: "standard", redact: true, base: dir });
+  };
+
+  it("is a newline: the separators a JSON string may hold raw do not shift the citations", async () => {
+    const chat = JSON.stringify({ time: "2024-01-02T10:00:00Z", level: "info", msg: "one\u2028two\u2029three" });
+    expect(chat).toContain("\u2028");
+    const attack = JSON.stringify({ time: "2024-01-02T10:00:01Z", method: "GET", path: "/?q=1' UNION SELECT password FROM users--", status: 200 });
+    const { findings, stats } = await analyze(`${`${chat}\n`.repeat(20)}${attack}\n`);
+    expect(stats.files).toEqual([{ path: "app.log", lines: 21, format: "json-lines" }]);
+    expect(findings.length).toBeGreaterThan(0);
+    expect(new Set(findings.map((f) => f.sink!.line))).toEqual(new Set([21]));
+  });
+
+  it.each([
+    ["", 0],
+    ["a", 1],
+    ["a\n", 1],
+    ["a\r\nb\r\n", 2],
+    ["a\n\nb", 3],
+    ["10%\r20%\r30%\nb\n", 2],
+  ])("counts the lines of %j", async (text, lines) => {
+    expect((await analyze(text)).stats.totalLines).toBe(lines);
+  });
+
+  it("holds across read chunks, a split CRLF included", async () => {
+    // 65 535 characters, then CR | LF on either side of the first 64 KiB chunk.
+    const { stats } = await analyze(`${"x".repeat(100)}\n`.repeat(648) + `${"y".repeat(65_535 - 648 * 101)}\r\nz\r\n`);
+    expect(stats.totalLines).toBe(650);
+  });
+});
