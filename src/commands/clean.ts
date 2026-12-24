@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, rmdirSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { flagStr, flagBool, println, eprintln, type ParsedArgs } from "../util.js";
 import { ADAPTERS } from "../tools/index.js";
-import { KEPT_FILES, LEGACY_DELIVERABLES, runEntries } from "../runlayout.js";
+import { KEPT_FILES, LEGACY_DELIVERABLES, runEntries, strangersIn } from "../runlayout.js";
 
 // `ultrasec clean` — tidy up everything ultrasec creates, easily, from the
 // script: the intermediate scan artifacts, and (with --docker) the scanner images
@@ -47,13 +47,23 @@ export function cleanRunDir(run: string, dry = false): CleanResult {
       kept.push(`deliverable  ${join(run, entry)}`);
       continue;
     }
-    if (!dry) rmSync(join(run, entry), { recursive: true, force: true });
+    const strangers = strangersIn(run, entry);
+    for (const s of strangers) kept.push(`not ultrasec's  ${join(run, s)}`);
+    if (!dry) removeAround(run, entry, strangers);
     removed.push(`intermediate  ${join(run, entry)}`);
   }
   for (const entry of foreign) kept.push(`${DELIVERABLES.has(entry) ? "deliverable " : "not ultrasec's"}  ${join(run, entry)}`);
   // A run that was never scanned or rendered has nothing worth keeping — prune the dir.
   if (!kept.length && !dry) removeEmptied(run);
   return { removed, kept };
+}
+
+/** Remove `dir/entry`, but not the files named in `strangers` (paths from `dir`) nor the folders that hold them. */
+function removeAround(dir: string, entry: string, strangers: string[]): void {
+  if (strangers.includes(entry)) return;
+  const inside = strangers.filter((s) => s.startsWith(entry + sep));
+  if (!inside.length) rmSync(join(dir, entry), { recursive: true, force: true });
+  else for (const name of readdirSync(join(dir, entry))) removeAround(dir, join(entry, name), strangers);
 }
 
 /** Remove a folder just emptied. Never recursive: a file that appeared meanwhile stays, and so does a symlink. */
@@ -120,10 +130,11 @@ export function runClean(args: ParsedArgs): number {
       eprintln(`ultrasec clean: ${run} is not an ultrasec run — nothing was removed.`);
       return 2;
     }
-    if (all && entries.foreign.length) {
-      const sample = entries.foreign.slice(0, 5).join(", ");
+    const foreign = [...entries.foreign, ...entries.ours.flatMap((entry) => strangersIn(run, entry))];
+    if (all && foreign.length) {
+      const sample = foreign.slice(0, 5).join(", ");
       eprintln(
-        `ultrasec clean: ${run} also holds ${entries.foreign.length} entry(ies) that may not be ultrasec's (${sample}${entries.foreign.length > 5 ? ", …" : ""}) — nothing was removed. Without --all, only the intermediates go; delete the rest by hand.`,
+        `ultrasec clean: ${run} also holds ${foreign.length} entry(ies) that may not be ultrasec's (${sample}${foreign.length > 5 ? ", …" : ""}) — nothing was removed. Without --all, only the intermediates go; delete the rest by hand.`,
       );
       return 2;
     }

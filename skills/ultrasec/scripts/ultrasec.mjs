@@ -30268,8 +30268,8 @@ function redact(line2, opts = {}) {
     hits.push({ kind });
     return `${before}${quote}\u2039REDACTED:${kind}\u203A${quote}`;
   };
-  const maskJson = (m, q, name2, sep17, value) => mask(m, `${q}${name2}${q}${sep17}`, name2, value, q);
-  const maskPlain = (m, name2, sep17, value) => mask(m, `${name2}${sep17}`, name2, value);
+  const maskJson = (m, q, name2, sep18, value) => mask(m, `${q}${name2}${q}${sep18}`, name2, value, q);
+  const maskPlain = (m, name2, sep18, value) => mask(m, `${name2}${sep18}`, name2, value);
   if (!opts.source) {
     redacted = redacted.replace(JSON_FIELD, maskJson).replace(ESCAPED_JSON_FIELD, maskJson).replace(ASSIGNED_FIELD, maskPlain).replace(NAMED_IN_TEXT, maskPlain);
   }
@@ -30387,11 +30387,11 @@ function maskBareRuns(text, level, placeholders) {
 function redactSecrets(text, opts = {}) {
   if (!text) return text;
   const ph = opts.placeholders ?? [];
-  const out2 = redactPasswordHashes(text).replace(PEM_KEY, (_m, begin, end) => `${begin}\u2026${end}`).replace(URI_USERINFO, (_m, scheme, user) => `${scheme}${user}:\u2026@`).replace(NAMED_VALUE, (match, q1, name2, sep17, ...v) => {
+  const out2 = redactPasswordHashes(text).replace(PEM_KEY, (_m, begin, end) => `${begin}\u2026${end}`).replace(URI_USERINFO, (_m, scheme, user) => `${scheme}${user}:\u2026@`).replace(NAMED_VALUE, (match, q1, name2, sep18, ...v) => {
     const [closed, quoted, open = "", bare] = v;
     const value = quoted ?? bare ?? "";
     if (value.length < 4 || isReference(value, ph)) return match;
-    return quoted !== void 0 ? `${q1}${name2}${q1}${sep17}${closed}${maskValue(value)}${closed}` : `${q1}${name2}${q1}${sep17}${open}${maskValue(value)}`;
+    return quoted !== void 0 ? `${q1}${name2}${q1}${sep18}${closed}${maskValue(value)}${closed}` : `${q1}${name2}${q1}${sep18}${open}${maskValue(value)}`;
   }).replace(
     ENV_KEY,
     (match, name2, q, value) => value.length < 4 || isReference(value, ph) ? match : `${name2}=${q}${maskValue(value)}`
@@ -30646,7 +30646,7 @@ import { appendFileSync, existsSync as existsSync15, mkdirSync as mkdirSync6, wr
 import { dirname as dirname11, extname as extname5 } from "path";
 
 // src/runlayout.ts
-import { closeSync, existsSync as existsSync14, mkdirSync as mkdirSync5, openSync, readdirSync as readdirSync4, readFileSync as readFileSync23, readSync, realpathSync as realpathSync10, statSync as statSync15, writeFileSync as writeFileSync7 } from "fs";
+import { closeSync, existsSync as existsSync14, lstatSync as lstatSync7, mkdirSync as mkdirSync5, openSync, readdirSync as readdirSync4, readFileSync as readFileSync23, readSync, realpathSync as realpathSync10, statSync as statSync15, writeFileSync as writeFileSync7 } from "fs";
 import { basename as basename8, dirname as dirname10, join as join33 } from "path";
 var WORK_DIR = ".work";
 function workDir(run2) {
@@ -30681,6 +30681,13 @@ var KEPT = /* @__PURE__ */ new Set([...KEPT_FILES, ...LEGACY_DELIVERABLES]);
 var AUTHORED = /* @__PURE__ */ new Set(["CONTEXT.md", "NARRATIVE.json"]);
 var RUN_MARKER = "run.json";
 var WORK_ENTRIES = /* @__PURE__ */ new Set([RUN_MARKER, "graph.json", "cache", "JOURNAL.md", "PACK-SUGGESTIONS.json", "orchestration", ".DS_Store"]);
+var CACHE_ENTRIES = /* @__PURE__ */ new Set(["scan-cache.json", "tools-cache.json", ".DS_Store"]);
+function strangersIn(dir, entry2) {
+  const known = entry2 === WORK_DIR ? WORK_ENTRIES : entry2 === "cache" ? CACHE_ENTRIES : void 0;
+  const path = join33(dir, entry2);
+  if (!known || !lstatSync7(path).isDirectory()) return [];
+  return readdirSync4(path).sort().flatMap((n) => known.has(n) ? strangersIn(path, n) : [n]).map((n) => join33(entry2, n));
+}
 function readJson2(path) {
   try {
     const v = JSON.parse(readFileSync23(path, "utf8"));
@@ -43026,7 +43033,7 @@ import { join as join58 } from "path";
 
 // src/tools/snapshot.ts
 import { execFileSync as execFileSync6 } from "child_process";
-import { constants, copyFileSync, lstatSync as lstatSync7, mkdirSync as mkdirSync14, mkdtempSync as mkdtempSync5, rmSync as rmSync8 } from "fs";
+import { constants, copyFileSync, lstatSync as lstatSync8, mkdirSync as mkdirSync14, mkdtempSync as mkdtempSync5, rmSync as rmSync8 } from "fs";
 import { tmpdir as tmpdir3 } from "os";
 import { dirname as dirname17, join as join57 } from "path";
 function trackedFiles(repo) {
@@ -43053,7 +43060,7 @@ function stageTrackedFiles(repo, degraded) {
       const src = join57(repo, rel2);
       let regular = false;
       try {
-        regular = lstatSync7(src).isFile();
+        regular = lstatSync8(src).isFile();
       } catch {
         continue;
       }
@@ -52852,8 +52859,8 @@ function runRender(args2) {
 
 // src/commands/clean.ts
 import { execFileSync as execFileSync10 } from "child_process";
-import { existsSync as existsSync43, lstatSync as lstatSync8, readdirSync as readdirSync8, rmdirSync, rmSync as rmSync12 } from "fs";
-import { join as join82, resolve as resolve39 } from "path";
+import { existsSync as existsSync43, lstatSync as lstatSync9, readdirSync as readdirSync8, rmdirSync, rmSync as rmSync12 } from "fs";
+import { join as join82, resolve as resolve39, sep as sep14 } from "path";
 var TOOLBOX_IMAGE = "ultrasec-toolbox";
 var OUR_VOLUME = /^ultrasec[\w.-]*[_-]trivy-cache$/;
 var DELIVERABLES = /* @__PURE__ */ new Set([...KEPT_FILES, ...LEGACY_DELIVERABLES]);
@@ -52867,15 +52874,23 @@ function cleanRunDir(run2, dry = false) {
       kept.push(`deliverable  ${join82(run2, entry2)}`);
       continue;
     }
-    if (!dry) rmSync12(join82(run2, entry2), { recursive: true, force: true });
+    const strangers = strangersIn(run2, entry2);
+    for (const s of strangers) kept.push(`not ultrasec's  ${join82(run2, s)}`);
+    if (!dry) removeAround(run2, entry2, strangers);
     removed.push(`intermediate  ${join82(run2, entry2)}`);
   }
   for (const entry2 of foreign) kept.push(`${DELIVERABLES.has(entry2) ? "deliverable " : "not ultrasec's"}  ${join82(run2, entry2)}`);
   if (!kept.length && !dry) removeEmptied(run2);
   return { removed, kept };
 }
+function removeAround(dir, entry2, strangers) {
+  if (strangers.includes(entry2)) return;
+  const inside = strangers.filter((s) => s.startsWith(entry2 + sep14));
+  if (!inside.length) rmSync12(join82(dir, entry2), { recursive: true, force: true });
+  else for (const name2 of readdirSync8(join82(dir, entry2))) removeAround(dir, join82(entry2, name2), strangers);
+}
 function removeEmptied(run2) {
-  if (!lstatSync8(run2).isSymbolicLink() && !readdirSync8(run2).length) rmdirSync(run2);
+  if (!lstatSync9(run2).isSymbolicLink() && !readdirSync8(run2).length) rmdirSync(run2);
 }
 function dockerImages() {
   return [...new Set(ADAPTERS.map((a) => a.dockerImage).filter((x) => Boolean(x))), TOOLBOX_IMAGE];
@@ -52927,10 +52942,11 @@ function runClean(args2) {
       eprintln(`ultrasec clean: ${run2} is not an ultrasec run \u2014 nothing was removed.`);
       return 2;
     }
-    if (all2 && entries.foreign.length) {
-      const sample = entries.foreign.slice(0, 5).join(", ");
+    const foreign = [...entries.foreign, ...entries.ours.flatMap((entry2) => strangersIn(run2, entry2))];
+    if (all2 && foreign.length) {
+      const sample = foreign.slice(0, 5).join(", ");
       eprintln(
-        `ultrasec clean: ${run2} also holds ${entries.foreign.length} entry(ies) that may not be ultrasec's (${sample}${entries.foreign.length > 5 ? ", \u2026" : ""}) \u2014 nothing was removed. Without --all, only the intermediates go; delete the rest by hand.`
+        `ultrasec clean: ${run2} also holds ${foreign.length} entry(ies) that may not be ultrasec's (${sample}${foreign.length > 5 ? ", \u2026" : ""}) \u2014 nothing was removed. Without --all, only the intermediates go; delete the rest by hand.`
       );
       return 2;
     }
@@ -54298,7 +54314,7 @@ function placeholderArtefacts(text, extra = []) {
 import { execFileSync as execFileSync11 } from "child_process";
 import { existsSync as existsSync46, mkdirSync as mkdirSync23, readdirSync as readdirSync9, rmSync as rmSync13 } from "fs";
 import { homedir as homedir6 } from "os";
-import { join as join87, relative as relative17, sep as sep14 } from "path";
+import { join as join87, relative as relative17, sep as sep15 } from "path";
 var BRIEF_PREFIX = "_COUNCIL_BRIEF";
 function createSnapshot(repo, dir, commit) {
   const sha2 = commit ?? headCommit2(repo);
@@ -54332,7 +54348,7 @@ function snapshotFiles(dir) {
       const p = join87(d, e.name);
       if (e.isDirectory()) walk3(p);
       else if (e.isFile()) {
-        const rel2 = relative17(dir, p).split(sep14).join("/");
+        const rel2 = relative17(dir, p).split(sep15).join("/");
         if (!rel2.startsWith(BRIEF_PREFIX)) out2.push(rel2);
       }
     }
@@ -55602,7 +55618,7 @@ import { createInterface as createInterface2 } from "readline";
 
 // src/mcp/handlers.ts
 import { existsSync as existsSync50, readFileSync as readFileSync49, realpathSync as realpathSync13, statSync as statSync22 } from "fs";
-import { isAbsolute as isAbsolute12, join as join91, resolve as resolve45, sep as sep15 } from "path";
+import { isAbsolute as isAbsolute12, join as join91, resolve as resolve45, sep as sep16 } from "path";
 
 // src/run-lock.ts
 var chains = /* @__PURE__ */ new Map();
@@ -55848,7 +55864,7 @@ function handleRead(args2, repo, run2) {
       return resolve45(d);
     }
   });
-  if (!allowed.some((root) => real === root || real.startsWith(root + sep15))) {
+  if (!allowed.some((root) => real === root || real.startsWith(root + sep16))) {
     throw new ToolError(`path is outside the repo and its run: ${raw}. Use your own file tool for anything else.`);
   }
   const st = statSync22(real);
@@ -56349,7 +56365,7 @@ var DECLARED = new Set([...TOOLS3, ...WRITE_TOOLS].map((t) => t.name));
 
 // src/mcp/resources.ts
 import { existsSync as existsSync51, readdirSync as readdirSync10, readFileSync as readFileSync50, realpathSync as realpathSync14, statSync as statSync23 } from "fs";
-import { basename as basename10, dirname as dirname19, join as join92, resolve as resolve46, sep as sep16 } from "path";
+import { basename as basename10, dirname as dirname19, join as join92, resolve as resolve46, sep as sep17 } from "path";
 import { fileURLToPath as fileURLToPath5 } from "url";
 var SKILL_NAME = "ultrasec";
 var URI_SCHEME = "skill://";
@@ -56386,7 +56402,7 @@ function readResource(uri, moduleDir) {
   } catch {
     throw new ResourceError(`no such resource: ${uri}`);
   }
-  if (targetReal !== rootReal && !targetReal.startsWith(rootReal + sep16)) {
+  if (targetReal !== rootReal && !targetReal.startsWith(rootReal + sep17)) {
     throw new ResourceError(`resource path escapes the skill root: ${uri}`);
   }
   if (!statSync23(targetReal).isFile()) throw new ResourceError(`not a file: ${uri}`);
@@ -56396,8 +56412,8 @@ var ResourceError = class extends Error {
 };
 function describe(root, rel2, fallbackTitle) {
   const decl = {
-    uri: `${URI_SCHEME}${rel2.split(sep16).join("/")}`,
-    name: rel2.split(sep16).join("/"),
+    uri: `${URI_SCHEME}${rel2.split(sep17).join("/")}`,
+    name: rel2.split(sep17).join("/"),
     title: fallbackTitle,
     mimeType: "text/markdown"
   };

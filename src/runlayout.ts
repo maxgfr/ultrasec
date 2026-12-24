@@ -1,4 +1,4 @@
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 // Where each artifact of a run directory lives — the one place that decides it.
@@ -107,6 +107,23 @@ export const RUN_MARKER = "run.json";
 
 /** Everything the engine puts in `.work/`. */
 const WORK_ENTRIES = new Set([RUN_MARKER, "graph.json", "cache", "JOURNAL.md", "PACK-SUGGESTIONS.json", "orchestration", ".DS_Store"]);
+
+/** Everything the engine puts in `cache/`, at the top level before `.work/` existed. */
+const CACHE_ENTRIES = new Set(["scan-cache.json", "tools-cache.json", ".DS_Store"]);
+
+/**
+ * What `dir/entry` holds that ultrasec did not write, for the two folders it
+ * fills with files of known names: `.work/` and `cache/`. Paths from `dir`.
+ */
+export function strangersIn(dir: string, entry: string): string[] {
+  const known = entry === WORK_DIR ? WORK_ENTRIES : entry === "cache" ? CACHE_ENTRIES : undefined;
+  const path = join(dir, entry);
+  if (!known || !lstatSync(path).isDirectory()) return [];
+  return readdirSync(path)
+    .sort()
+    .flatMap((n) => (known.has(n) ? strangersIn(path, n) : [n]))
+    .map((n) => join(entry, n));
+}
 
 type Json = Record<string, unknown>;
 

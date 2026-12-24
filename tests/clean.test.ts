@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runClean, dockerImages } from "../src/commands/clean.js";
+import { cleanRunDir, runClean, dockerImages } from "../src/commands/clean.js";
 import { runScan } from "../src/commands/scan.js";
 import { runAudit } from "../src/commands/audit.js";
 import { runRun } from "../src/commands/run.js";
@@ -53,6 +53,23 @@ describe("clean — output removal", () => {
     expect(existsSync(run)).toBe(true);
     for (const d of DELIVERABLES) expect(has(run, d), `${d} kept`).toBe(true);
     for (const i of INTERMEDIATES) expect(has(run, i), `${i} removed`).toBe(false);
+  });
+
+  it("keeps what somebody else put in .work/ or cache/, and names it", () => {
+    const run = makeRun();
+    writeFileSync(join(run, ".work", "cache", "scan-cache.json"), "{}");
+    writeFileSync(join(run, ".work", "cache", "mine.txt"), "x");
+    mkdirSync(join(run, ".work", "notes"));
+    writeFileSync(join(run, ".work", "notes", "a.md"), "x");
+    mkdirSync(join(run, "cache"));
+    writeFileSync(join(run, "cache", "tools-cache.json"), "{}");
+    writeFileSync(join(run, "cache", "also-mine.txt"), "x");
+    expect(runClean(parseArgs(["clean", "--run", run, "--all"]))).toBe(2);
+    expect(has(run, "findings.json")).toBe(true);
+    const { kept } = cleanRunDir(run);
+    for (const f of [".work/cache/mine.txt", ".work/notes/a.md", "cache/also-mine.txt"]) expect(has(run, f), f).toBe(true);
+    for (const f of [".work/graph.json", ".work/cache/scan-cache.json", "cache/tools-cache.json"]) expect(has(run, f), f).toBe(false);
+    expect(kept).toContain(`not ultrasec's  ${join(run, ".work/cache/mine.txt")}`);
   });
 
   it("--all removes the entire run dir including deliverables", () => {
