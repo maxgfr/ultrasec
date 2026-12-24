@@ -99,6 +99,21 @@ describe("probe — posture checks over the wire", () => {
     expect(areas.has("cors")).toBe(true); // reflected Origin
   });
 
+  it("reports on a page larger than what it keeps of a body", async () => {
+    const big = createServer((_req, res) => res.end(Buffer.alloc(600_000, "a")));
+    await new Promise<void>((r) => big.listen(0, "127.0.0.1", r));
+    const addr = big.address();
+    const url = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
+    const out = mkdtempSync(join(tmpdir(), "ultrasec-probe-"));
+    const restore = silence();
+    const code = await runProbe(parseArgs(["probe", url, "--i-own-this", "--allow-private", "--out", out]));
+    restore();
+    big.closeAllConnections();
+    await new Promise<void>((r) => big.close(() => r()));
+    expect(code).toBe(0);
+    expect(readReport(out).findings.length).toBeGreaterThan(0);
+  });
+
   it("grounds every finding on a wire citation, never a [file:line]", async () => {
     const out = mkdtempSync(join(tmpdir(), "ultrasec-probe-"));
     const restore = silence();

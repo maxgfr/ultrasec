@@ -149,9 +149,13 @@ function doRequest(
       res.on("data", (c: Buffer) => {
         size += c.length;
         if (size <= MAX) chunks.push(c);
-        else res.destroy();
+        else {
+          // A destroyed response never ends: answer with what was read.
+          finish();
+          res.destroy();
+        }
       });
-      res.on("end", () => {
+      const finish = (): void => {
         const sock = res.socket as unknown as TLSSocket;
         const out: Resp = { status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") };
         if (isHttps && typeof sock?.getProtocol === "function") {
@@ -166,7 +170,8 @@ function doRequest(
           if (ae) out.authError = String(ae);
         }
         resolveP(out);
-      });
+      };
+      res.on("end", finish);
       res.on("error", reject);
     };
     const req = isHttps ? httpsRequest(options, onRes) : httpRequest(options, onRes);

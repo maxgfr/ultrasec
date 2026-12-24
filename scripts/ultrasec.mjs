@@ -53555,9 +53555,12 @@ function doRequest(u, opts) {
       res.on("data", (c2) => {
         size += c2.length;
         if (size <= MAX) chunks.push(c2);
-        else res.destroy();
+        else {
+          finish2();
+          res.destroy();
+        }
       });
-      res.on("end", () => {
+      const finish2 = () => {
         const sock = res.socket;
         const out2 = { status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") };
         if (isHttps && typeof sock?.getProtocol === "function") {
@@ -53571,7 +53574,8 @@ function doRequest(u, opts) {
           if (ae) out2.authError = String(ae);
         }
         resolveP(out2);
-      });
+      };
+      res.on("end", finish2);
       res.on("error", reject);
     };
     const req = isHttps ? httpsRequest(options, onRes) : httpRequest(options, onRes);
