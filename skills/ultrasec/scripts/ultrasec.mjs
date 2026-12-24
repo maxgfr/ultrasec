@@ -30216,6 +30216,7 @@ var JSON_FIELD = new RegExp(String.raw`(["'])(${SECRET_NAME})\1(\s*:\s*)("(?:[^"
 var ESCAPED_JSON_FIELD = new RegExp(String.raw`(\\+")(${SECRET_NAME})\1(\s*:\s*)(\\+".*?(?:\\+"|$)|${JSON_OTHER})`, "gi");
 var ASSIGNED_FIELD = new RegExp(`(?<![\\w.-])(${SECRET_NAME})(\\s?=\\s?)("[^"]*(?:"|$)|'[^']*(?:'|$)|[^\\s"'&;,)}\\]]+)`, "gi");
 var NAMED_IN_TEXT = new RegExp(`(?<![\\w.-])(${SECRET_NAME})(\\s?:\\s?)("[^"]+(?:"|$)|'[^']+(?:'|$)|[^\\s"'&;,)}\\]{[]+)`, "gi");
+var MAY_NAME_A_SECRET = /pass|pwd|secret|credential|key|token|authorization|cookie|session|x-auth/i;
 var NOT_A_SECRET = /^["'\\]*(?:|null|nil|none|undefined|true|false|yes|no|empty|unset|missing|required|optional|expired|invalid|valid|incorrect|wrong|rejected|refused|denied|failed|failure|error|accepted|ok|changed|updated|reset|created|deleted|revoked|not|is|for|from|n\/a|-|\*+|x{3,}|\[?(?:redacted|masked|filtered|hidden|removed)\]?)["'\\]*$/i;
 function isNotSecret(name2, value) {
   if (/^pwd$/i.test(name2) && /^["'\\]*(?:~|\/[\w.-]*(?:\/|["'\\]*$))/.test(value)) return true;
@@ -30270,10 +30271,11 @@ function redact(line2, opts = {}) {
   };
   const maskJson = (m, q, name2, sep18, value) => mask(m, `${q}${name2}${q}${sep18}`, name2, value, q);
   const maskPlain = (m, name2, sep18, value) => mask(m, `${name2}${sep18}`, name2, value);
-  if (!opts.source) {
+  if (!opts.source && MAY_NAME_A_SECRET.test(redacted)) {
     redacted = redacted.replace(JSON_FIELD, maskJson).replace(ESCAPED_JSON_FIELD, maskJson).replace(ASSIGNED_FIELD, maskPlain).replace(NAMED_IN_TEXT, maskPlain);
   }
   for (const p of PII_PATTERNS) {
+    if (p.kind === "email" && !redacted.includes("@")) continue;
     if (p.kind === "credit-card") {
       redacted = redacted.replace(p.re, (m) => {
         if (!luhn(m)) return m;
@@ -30348,7 +30350,7 @@ function maskValue(value) {
 }
 var PEM_KEY = /(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
 var URI_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s:@/]*):([^\s@/]+)@/gi;
-var NAMED_VALUE = /(["'`]?)\b([\w.-]*(?:secret|token|passwd|password|api[_-]?key|private[_-]?key|access[_-]?key|client[_-]?key)[\w.-]*)\1(\s*(?::|=(?![=>]))\s*)(?:(["'`])([^"'`\n]+)\4|(["'`]?)([^\s"'`,;)}\]]+))/gi;
+var NAMED_VALUE = /(["'`]?)\b([\w.-]*(?:secret|token|passwd|password|api[_-]?key|private[_-]?key|access[_-]?key|client[_-]?key)[\w.-]*)\1(\s*(?::|=(?![=>]))\s*)(?:(["'`])((?:(?!\4)[^\n])+)\4|(["'`]?)([^\s"'`,;)}\]]+))/gi;
 var ENV_KEY = /\b((?:[A-Z][A-Z0-9]*_)*KEY(?:_[A-Z0-9]+)*)=(?![=>])(["'`]?)([^\s"'`,;)}\]]+)/g;
 var NOT_A_VALUE = /* @__PURE__ */ new Set(["none", "null", "nil", "undefined", "true", "false", "empty", "unset", "required", "optional", "redacted", "masked"]);
 function isReference(value, placeholders) {
@@ -30567,6 +30569,9 @@ function withStageNote(message, stage, label2, note) {
 
 ${stage} (${label2})${safe ? `: ${safe}` : ""}`;
 }
+function hasStageBlock(message, stage) {
+  return message.split(STAGE_SPLIT).slice(1).some((part) => part.startsWith(`${stage} (`));
+}
 function hasStageNote(message) {
   return message.split(STAGE_SPLIT).slice(1).some((part) => /^\S[^\n]*?\): \S/.test(part) || /^Triage: \S/.test(part));
 }
@@ -30681,9 +30686,11 @@ var KEPT = /* @__PURE__ */ new Set([...KEPT_FILES, ...LEGACY_DELIVERABLES]);
 var AUTHORED = /* @__PURE__ */ new Set(["CONTEXT.md", "NARRATIVE.json"]);
 var RUN_MARKER = "run.json";
 var WORK_ENTRIES = /* @__PURE__ */ new Set([RUN_MARKER, "graph.json", "cache", "JOURNAL.md", "PACK-SUGGESTIONS.json", "orchestration", ".DS_Store"]);
+var tempPath = (run2, path) => workPath(run2, `${basename8(path)}.${process.pid}.tmp`);
+var isWorkEntry = (name2) => WORK_ENTRIES.has(name2) || /^[\w.]+\.\d+\.tmp$/.test(name2);
 var isCacheEntry = (name2) => name2.endsWith(".json") || name2 === ".DS_Store";
 function strangersIn(dir, entry2) {
-  const known = entry2 === WORK_DIR ? (n) => WORK_ENTRIES.has(n) : entry2 === "cache" ? isCacheEntry : void 0;
+  const known = entry2 === WORK_DIR ? isWorkEntry : entry2 === "cache" ? isCacheEntry : void 0;
   const path = join33(dir, entry2);
   if (!known || !lstatSync7(path).isDirectory()) return [];
   return readdirSync4(path).sort().flatMap((n) => known(n) ? strangersIn(path, n) : [n]).map((n) => join33(entry2, n));
@@ -30717,7 +30724,7 @@ function isWorkDir(dir) {
   } catch {
     return false;
   }
-  if (!names.every((n) => WORK_ENTRIES.has(n))) return false;
+  if (!names.every(isWorkEntry)) return false;
   return isMarked(dir) || head(join33(dir, "JOURNAL.md")).startsWith("# ultrasec ") || isGraph(readJson2(join33(dir, "graph.json")));
 }
 var isMarked = (work) => readJson2(join33(work, RUN_MARKER))?.tool === "ultrasec";
@@ -31218,6 +31225,141 @@ import { execFile } from "child_process";
 import { createHash as createHash5 } from "crypto";
 import { relative as relative11 } from "path";
 
+// src/rank.ts
+var STATUS_RANK = {
+  confirmed: 0,
+  "needs-human": 1,
+  open: 2,
+  dismissed: 3
+};
+function statusRank(s) {
+  return (s && STATUS_RANK[s]) ?? STATUS_RANK.open;
+}
+var SEVERITY_ONLY_RISK = { critical: 60, high: 48, medium: 30, low: 15, info: 6 };
+function rankScore(f) {
+  return f.risk ?? SEVERITY_ONLY_RISK[f.severity] ?? 0;
+}
+function severityRank(s) {
+  const at2 = SEVERITIES2.indexOf(s);
+  return at2 === -1 ? SEVERITIES2.length : at2;
+}
+function compareFindings(a, b) {
+  return statusRank(a.status) - statusRank(b.status) || rankScore(b) - rankScore(a) || severityRank(a.severity) - severityRank(b.severity) || byStr(a.id, b.id);
+}
+function sortFindings(fs2) {
+  return fs2.slice().sort(compareFindings);
+}
+function compareWithinStatus(a, b) {
+  return rankScore(b) - rankScore(a) || severityRank(a.severity) - severityRank(b.severity) || byStr(a.id, b.id);
+}
+
+// src/deps.ts
+function fixedVersionOf(f) {
+  if (f.fixedVersion) return f.fixedVersion;
+  const m = /\(fixed in ([^)]+)\)/i.exec(f.message ?? "");
+  return m ? m[1].trim() : void 0;
+}
+var REACH_RANK = { runtime: 0, unproven: 1, toolchain: 2 };
+function worseReachability(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  return REACH_RANK[a] <= REACH_RANK[b] ? a : b;
+}
+function worseSeverity(a, b) {
+  return SEVERITIES2.indexOf(a) <= SEVERITIES2.indexOf(b) ? a : b;
+}
+function locationsOf(f) {
+  if (f.locations?.length) return f.locations;
+  if (f.sink) return [{ file: f.sink.file, line: f.sink.line, ...f.version ? { version: f.version } : {} }];
+  return [];
+}
+var UNGROUPED = "\0";
+function keyOf2(f) {
+  return f.pkg?.trim() || UNGROUPED + f.id;
+}
+function compareVersions(a, b) {
+  const split = (v) => {
+    v = v.replace(/^v(?=\d)/i, "").replace(/\+.*$/, "");
+    const at2 = v.indexOf("-");
+    const core = (at2 === -1 ? v : v.slice(0, at2)).split(".").map((x) => Number.parseInt(x, 10));
+    return { core, pre: at2 === -1 ? "" : v.slice(at2 + 1) };
+  };
+  const va = split(a);
+  const vb = split(b);
+  for (let i2 = 0; i2 < Math.max(va.core.length, vb.core.length); i2++) {
+    const na = va.core[i2] ?? 0;
+    const nb = vb.core[i2] ?? 0;
+    if (!Number.isFinite(na) || !Number.isFinite(nb)) {
+      const c2 = byStr(String(va.core[i2] ?? ""), String(vb.core[i2] ?? ""));
+      if (c2) return c2;
+      continue;
+    }
+    if (na !== nb) return na - nb;
+  }
+  if (va.pre === vb.pre) return 0;
+  if (!va.pre) return 1;
+  if (!vb.pre) return -1;
+  return comparePre(va.pre, vb.pre);
+}
+function comparePre(a, b) {
+  const pa = a.match(/\d+|\D+/g) ?? [];
+  const pb = b.match(/\d+|\D+/g) ?? [];
+  for (let i2 = 0; i2 < Math.min(pa.length, pb.length); i2++) {
+    const c2 = /^\d/.test(pa[i2]) && /^\d/.test(pb[i2]) ? Number(pa[i2]) - Number(pb[i2]) : byStr(pa[i2], pb[i2]);
+    if (c2) return c2;
+  }
+  return pa.length - pb.length;
+}
+function groupAdvisoriesByPackage(findings) {
+  const byPkg = /* @__PURE__ */ new Map();
+  for (const f of findings) {
+    const k = keyOf2(f);
+    const list2 = byPkg.get(k);
+    if (list2) list2.push(f);
+    else byPkg.set(k, [f]);
+  }
+  const rows = [];
+  for (const [key, group2] of byPkg) {
+    const advisories = group2.slice().sort(compareWithinStatus);
+    const lead = advisories[0];
+    const versions = [...new Set(group2.flatMap((f) => [f.version, ...locationsOf(f).map((l) => l.version)]).filter((v) => Boolean(v)))].sort(
+      byStr
+    );
+    const locByKey = /* @__PURE__ */ new Map();
+    for (const f of group2) for (const l of locationsOf(f)) locByKey.set(`${l.version ?? ""}|${l.file}|${l.line ?? ""}`, l);
+    const epss = group2.map((f) => f.epss).filter((e) => typeof e === "number");
+    const fixes = [...new Set(group2.map(fixedVersionOf).filter((v) => Boolean(v)))];
+    const reach = group2.map((f) => f.reachability).reduce(worseReachability, void 0);
+    rows.push({
+      pkg: key.startsWith(UNGROUPED) ? lead.pkg ?? lead.title : key,
+      versions,
+      worst: group2.reduce((s, f) => worseSeverity(s, f.severity), "info"),
+      worstRisk: Math.max(...group2.map(rankScore)),
+      count: group2.length,
+      kev: group2.filter((f) => f.kev).length,
+      ...epss.length ? { maxEpss: Math.max(...epss) } : {},
+      // Several advisories on one package name several fixed versions; the
+      // highest is the one upgrade that clears them all.
+      ...fixes.length ? { fixedVersion: fixes.reduce((a, b) => compareVersions(a, b) >= 0 ? a : b) } : {},
+      ...reach ? { reachability: reach } : {},
+      locations: [...locByKey.entries()].sort((a, b) => byStr(a[0], b[0])).map(([, l]) => l),
+      advisories
+    });
+  }
+  return rows.sort(
+    (a, b) => b.worstRisk - a.worstRisk || SEVERITIES2.indexOf(a.worst) - SEVERITIES2.indexOf(b.worst) || b.count - a.count || byStr(a.pkg, b.pkg)
+  );
+}
+function packageLines(findings) {
+  return groupAdvisoriesByPackage(findings).map((r) => {
+    const bits = [`${r.worst}`, `${r.count} advisor${r.count === 1 ? "y" : "ies"}`];
+    if (r.kev) bits.push(`${r.kev} KEV`);
+    if (r.reachability) bits.push(r.reachability);
+    bits.push(r.fixedVersion ? `upgrade to ${r.fixedVersion}` : "no fix published");
+    return `${r.pkg}${r.versions.length ? `@${r.versions.join(",")}` : ""} \u2014 ${bits.join(" \xB7 ")}`;
+  });
+}
+
 // src/tools/normalize.ts
 var SEVERITY_ALIASES = Object.assign(/* @__PURE__ */ Object.create(null), {
   critical: "critical",
@@ -31388,7 +31530,7 @@ function mergeCluster(group2) {
   const cve = group2.map((f) => f.cve).find(Boolean) ?? pickCve(aliases);
   const cwe = group2.map((f) => f.cwe).find(Boolean);
   const verified = group2.some((f) => f.verified === true);
-  const fixedVersion = group2.map((f) => f.fixedVersion).find(Boolean);
+  const fixedVersion = group2.map((f) => f.fixedVersion).filter((v) => !!v).reduce((a, b) => a && compareVersions(a, b) >= 0 ? a : b, void 0);
   const out2 = {
     ...rep,
     severity,
@@ -31468,7 +31610,8 @@ function correlate(findings) {
   const survivors = [];
   for (const f of corr) {
     const where = f.sink ? `${f.sink.file}:${f.sink.line}` : null;
-    const hits = where ? nodesByLoc.get(where) : void 0;
+    const ruled = !!f.status && f.status !== "open";
+    const hits = where && !ruled ? nodesByLoc.get(where) : void 0;
     let corroborated = false;
     if (hits && hits.length) {
       for (const idx of hits) {
@@ -32094,12 +32237,13 @@ function buildPruneMatcher(root, opts) {
   return (rel2) => {
     if (vendored && underIgnoredDir(rel2)) return true;
     if (excludeRes?.some((re) => re.test(rel2))) return true;
-    if (!rules.length) return false;
+    if (!rules.length && !excludeRes) return false;
     let at2 = -1;
     while ((at2 = rel2.indexOf("/", at2 + 1)) !== -1) {
-      if (isIgnored(rules, rel2.slice(0, at2), true)) return true;
+      const dir = rel2.slice(0, at2);
+      if (excludeRes?.some((re) => re.test(dir)) || rules.length && isIgnored(rules, dir, true)) return true;
     }
-    return isIgnored(rules, rel2, false);
+    return rules.length > 0 && isIgnored(rules, rel2, false);
   };
 }
 function expandBraces(pattern) {
@@ -32338,9 +32482,13 @@ function toEngineOptions(repo, opts) {
     return [t, `${t}/**`];
   });
   const include2 = [...opts.include ?? [], ...scopeGlobs];
+  const exclude2 = opts.exclude?.flatMap((s) => {
+    const t = s.replace(/^\.\//, "").replace(/\/+$/, "");
+    return t ? [t, `${t}/**`] : [];
+  });
   return {
     include: include2.length ? include2 : void 0,
-    exclude: opts.exclude,
+    exclude: exclude2,
     maxBytes: opts.maxBytes ?? 15e5,
     maxFiles: opts.maxFiles,
     gitignore: opts.gitignore === true,
@@ -32511,9 +32659,9 @@ function ctxFromFileSet(fileSet) {
 }
 
 // src/graph.ts
-var keyOf2 = (e) => `${e.from}\0${e.to}\0${e.kind}\0${e.toSymbol ?? ""}`;
+var keyOf3 = (e) => `${e.from}\0${e.to}\0${e.kind}\0${e.toSymbol ?? ""}`;
 function add(map, e) {
-  const k = keyOf2(e);
+  const k = keyOf3(e);
   const prev = map.get(k);
   if (prev) prev.weight += e.weight;
   else map.set(k, { ...e });
@@ -32602,7 +32750,7 @@ function mergeGraphs(a, b) {
   const files = [.../* @__PURE__ */ new Set([...a.files, ...b.files])].sort(byStr);
   const edgeMap = /* @__PURE__ */ new Map();
   for (const e of [...a.edges, ...b.edges]) {
-    const k = keyOf2(e);
+    const k = keyOf3(e);
     const prev = edgeMap.get(k);
     if (prev) prev.weight = Math.max(prev.weight, e.weight);
     else edgeMap.set(k, { ...e });
@@ -32653,7 +32801,7 @@ function reverseDependents(graph, seeds2, depth) {
 }
 
 // src/store.ts
-import { mkdirSync as mkdirSync8, writeFileSync as writeFileSync10, readFileSync as readFileSync25, existsSync as existsSync17, rmSync as rmSync7 } from "fs";
+import { chmodSync as chmodSync2, mkdirSync as mkdirSync8, writeFileSync as writeFileSync10, readFileSync as readFileSync25, existsSync as existsSync17, renameSync as renameSync5, rmSync as rmSync7, statSync as statSync16 } from "fs";
 import { join as join40 } from "path";
 
 // src/noise.ts
@@ -35493,7 +35641,7 @@ var TEST_DEMOTABLE = /* @__PURE__ */ new Set(["taint", "sast", "crypto", "authz"
 function newNoiseCtx() {
   return { lines: /* @__PURE__ */ new Map(), shapes: /* @__PURE__ */ new Map() };
 }
-function locationsOf(f) {
+function locationsOf2(f) {
   const out2 = [];
   if (f.source?.file) out2.push(f.source.file);
   if (f.sink?.file) out2.push(f.sink.file);
@@ -35542,7 +35690,7 @@ var RULES17 = [
     // and on the self-audit three of the six "critical"s were exactly that.
     matches: (f) => {
       if (!TEST_DEMOTABLE.has(f.category)) return false;
-      const locs = locationsOf(f);
+      const locs = locationsOf2(f);
       return locs.length > 0 && locs.every((l) => isTestPath(l));
     }
   },
@@ -35721,34 +35869,6 @@ function demoteNoise(findings, repo, opts = {}) {
   return { findings: out2, downgraded };
 }
 
-// src/rank.ts
-var STATUS_RANK = {
-  confirmed: 0,
-  "needs-human": 1,
-  open: 2,
-  dismissed: 3
-};
-function statusRank(s) {
-  return (s && STATUS_RANK[s]) ?? STATUS_RANK.open;
-}
-var SEVERITY_ONLY_RISK = { critical: 60, high: 48, medium: 30, low: 15, info: 6 };
-function rankScore(f) {
-  return f.risk ?? SEVERITY_ONLY_RISK[f.severity] ?? 0;
-}
-function severityRank(s) {
-  const at2 = SEVERITIES2.indexOf(s);
-  return at2 === -1 ? SEVERITIES2.length : at2;
-}
-function compareFindings(a, b) {
-  return statusRank(a.status) - statusRank(b.status) || rankScore(b) - rankScore(a) || severityRank(a.severity) - severityRank(b.severity) || byStr(a.id, b.id);
-}
-function sortFindings(fs2) {
-  return fs2.slice().sort(compareFindings);
-}
-function compareWithinStatus(a, b) {
-  return rankScore(b) - rankScore(a) || severityRank(a.severity) - severityRank(b.severity) || byStr(a.id, b.id);
-}
-
 // src/store.ts
 function emptySeverityCounts() {
   return { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
@@ -35797,6 +35917,26 @@ function warnDuplicates(duplicates) {
     `ultrasec: \u2717 dropped ${rows} duplicate finding row(s) from findings.json \u2014 ${duplicates.map((d) => d.id).join(", ")}. Kept one row per id (an adjudicated one when there was one); recorded in manifest.duplicateIds.${differing.length ? ` Rows with different content were lost for: ${differing.join(", ")} \u2014 the id derivation collided, re-scan once it is fixed.` : ""}`
   );
 }
+function replaceFiles(run2, files) {
+  const staged2 = files.map(([path]) => tempPath(run2, path));
+  try {
+    for (const [i2, [path, text]] of files.entries()) {
+      writeFileSync10(staged2[i2], text);
+      if (existsSync17(path)) chmodSync2(staged2[i2], statSync16(path).mode);
+    }
+    for (const [i2, [path, text]] of files.entries()) {
+      const target = canonicalPath(path);
+      try {
+        renameSync5(staged2[i2], target);
+      } catch (e) {
+        if (e.code !== "EXDEV") throw e;
+        writeFileSync10(target, text);
+      }
+    }
+  } finally {
+    for (const path of staged2) rmSync7(path, { force: true });
+  }
+}
 function writeDossier(outDir, d) {
   const { findings, duplicates } = dedupeFindings(d.findings);
   let manifest = d.manifest;
@@ -35810,11 +35950,16 @@ function writeDossier(outDir, d) {
   }
   d = { ...d, manifest, findings };
   mkdirSync8(workDir(outDir), { recursive: true });
-  writeFileSync10(join40(outDir, "manifest.json"), JSON.stringify(d.manifest, null, 2));
-  writeFileSync10(join40(outDir, "findings.json"), JSON.stringify(d.findings, null, 2));
-  writeFileSync10(workPath(outDir, "graph.json"), JSON.stringify(d.graph, null, 2));
+  replaceFiles(outDir, [
+    // The link-graph is the engine's own state — megabytes on a real monorepo and
+    // never meant to be opened by a reader — so it lives under `.work/`. A copy an
+    // older run left at the top is removed, so the two can never disagree.
+    [workPath(outDir, "graph.json"), JSON.stringify(d.graph, null, 2)],
+    [join40(outDir, "DOSSIER.md"), renderDossierMd(d)],
+    [join40(outDir, "findings.json"), JSON.stringify(d.findings, null, 2)],
+    [join40(outDir, "manifest.json"), JSON.stringify(d.manifest, null, 2)]
+  ]);
   if (isOurs(outDir, "graph.json")) rmSync7(join40(outDir, "graph.json"), { force: true });
-  writeFileSync10(join40(outDir, "DOSSIER.md"), renderDossierMd(d));
 }
 function emptyGraph() {
   return { files: [], edges: [], symbolDefs: {} };
@@ -35837,10 +35982,13 @@ function preserveAdjudication(next, old) {
   if (!next.provenance && old.provenance) merged.provenance = old.provenance;
   return merged;
 }
-function mergeDossier(prev, next) {
+function mergeDossier(prev, next, opts = {}) {
   const byId = /* @__PURE__ */ new Map();
   for (const f of prev.findings) byId.set(f.id, f);
-  for (const f of next.findings) {
+  const { findings: fresh3, duplicates } = dedupeFindings(next.findings);
+  if (duplicates.length) warnDuplicates(duplicates);
+  const duplicateIds = [...new Map([...prev.manifest.duplicateIds ?? [], ...duplicates].map((d) => [d.id, d])).values()].sort((a, b) => byStr(a.id, b.id));
+  for (const f of fresh3) {
     const old = byId.get(f.id);
     if (old && old.status !== "open") {
       byId.set(f.id, preserveAdjudication(f, old));
@@ -35853,7 +36001,7 @@ function mergeDossier(prev, next) {
   const scopes = [.../* @__PURE__ */ new Set([...prev.manifest.scopes ?? [], ...next.manifest.scopes ?? []])].sort(byStr);
   const pt = prev.manifest.truncation;
   const nt = next.manifest.truncation;
-  const nextScoped = !!(next.manifest.scopes && next.manifest.scopes.length);
+  const nextScoped = opts.partial || !!next.manifest.scopes?.length;
   const truncation = nextScoped ? pt || nt ? {
     candidates: Math.max(pt?.candidates ?? 0, nt?.candidates ?? 0),
     total: Math.max(pt?.total ?? 0, nt?.total ?? 0),
@@ -35873,6 +36021,7 @@ function mergeDossier(prev, next) {
     counts: { findings: findings.length, bySeverity: countBySeverity(findings) },
     ...truncation ? { truncation } : { truncation: void 0 },
     ...scopes.length ? { scopes } : {},
+    ...duplicateIds.length ? { duplicateIds } : {},
     ...sbom ? { sbom } : {}
   };
   return { manifest, findings, graph };
@@ -36740,16 +36889,27 @@ function enumerateTaint(scan2, graph, opts = {}) {
     const lb = langForFile(b)?.id;
     return !!la && la === lb;
   };
+  const callerCache = /* @__PURE__ */ new Map();
+  const callersOf = (sym, file, exported) => {
+    const key = `${file}#${sym}`;
+    let list2 = callerCache.get(key);
+    if (!list2) {
+      const all2 = graph.callersBySymbol?.[sym];
+      list2 = (Array.isArray(all2) ? all2 : []).filter((c2) => c2.file === file || exported && sameLanguage2(c2.file, file) && linksTo(c2.file, file));
+      callerCache.set(key, list2);
+    }
+    return list2;
+  };
   const findings = [];
-  const emitted = /* @__PURE__ */ new Set();
+  const emitted = /* @__PURE__ */ new Map();
   const emit2 = (sink, sinkFile, sinkSym, srcHit, srcFile, hops, frameEntryLine) => {
     if (opts.excludeEnvSources && srcHit.kind === "env") return;
     const srcSymbols = byRel.get(srcFile).symbols;
     const sourceScope = classifySourceScope(srcSymbols, srcHit.line, frameEntryLine, unitsOf(srcFile));
     if (opts.strictScope && sourceScope === "file") return;
     const id = shortHash2(`${srcFile}:${srcHit.line}->${sinkFile}:${sink.line}:${sink.kind}`);
-    if (emitted.has(id)) return;
-    emitted.add(id);
+    const known = emitted.get(id);
+    if (known !== void 0 && !(findings[known].sourceScope === "file" && sourceScope === "symbol")) return;
     const srcStep = {
       file: srcFile,
       line: srcHit.line,
@@ -36764,7 +36924,7 @@ function enumerateTaint(scan2, graph, opts = {}) {
     const note = sanitizers.length ? ` Possible sanitizer along the path \u2014 ${sanitizers.map((s) => `${s.file}:${s.line} (${s.note})`).join("; ")} \u2014 confirm it actually neutralizes this flow.` : "";
     const flowNote = dataflow === "unlinked" ? " The value bound at the source is not mentioned again at the sink \u2014 it may travel through state this walk cannot see, or not at all." : "";
     const receiverNote = sink.downgraded === UNRESOLVED_RECEIVER ? ` [${UNRESOLVED_RECEIVER}] The callee \`${sink.callee}\` was matched by NAME only \u2014 no receiver resolved and no corroborating import was visible, so this may not be a ${sink.kind} call at all. Rated below the catalog severity until you confirm what it resolves to.` : "";
-    findings.push({
+    const finding = {
       id,
       category: "taint",
       cwe: sink.cwe,
@@ -36784,7 +36944,9 @@ function enumerateTaint(scan2, graph, opts = {}) {
       tool: "ultrasec",
       references: [cweUrl(sink.cwe)],
       status: "open"
-    });
+    };
+    if (known !== void 0) findings[known] = finding;
+    else emitted.set(id, findings.push(finding) - 1);
   };
   for (const file of scan2.files) {
     const lang = langForFile(file.rel);
@@ -36801,27 +36963,36 @@ function enumerateTaint(scan2, graph, opts = {}) {
       const start2 = { file: file.rel, sym: sinkSym, entryLine: sink.line, hops: [sinkStep], depth: 0 };
       const queue = [start2];
       const visited = /* @__PURE__ */ new Set([`${file.rel}#${sinkSym ?? sink.line}`]);
+      const close = (fr, ownOnly = false) => {
+        const above = sourcesOf(fr.file).filter((s) => s.line <= fr.entryLine);
+        if (!above.length) return;
+        const nearest = above.reduce((a, b) => b.line > a.line ? b : a);
+        if (ownOnly && classifySourceScope(byRel.get(fr.file).symbols, nearest.line, fr.entryLine, unitsOf(fr.file)) !== "symbol") return;
+        emit2(sink, file.rel, sinkSym, nearest, fr.file, fr.hops, fr.entryLine);
+      };
       let head2 = 0;
       while (head2 < queue.length) {
         const fr = queue[head2++];
-        const above = sourcesOf(fr.file).filter((s) => s.line <= fr.entryLine);
-        if (above.length) {
-          const nearest = above.reduce((a, b) => b.line > a.line ? b : a);
-          emit2(sink, file.rel, sinkSym, nearest, fr.file, fr.hops, fr.entryLine);
-        }
+        close(fr);
         if (fr.depth >= MAX_DEPTH2 || !fr.sym) continue;
         const defs = graph.symbolDefs[fr.sym];
-        if (!Array.isArray(defs) || !defs.includes(fr.file)) continue;
-        const callerList = graph.callersBySymbol?.[fr.sym];
-        for (const caller of Array.isArray(callerList) ? callerList : []) {
-          if (caller.file === fr.file) continue;
-          if (!sameLanguage2(caller.file, fr.file)) continue;
-          if (!linksTo(caller.file, fr.file)) continue;
+        const exported = Array.isArray(defs) && defs.includes(fr.file);
+        for (const caller of callersOf(fr.sym, fr.file, exported)) {
+          if (caller.file === fr.file) {
+            const hop2 = { file: caller.file, line: caller.line, symbol: caller.symbol, why: `calls ${fr.sym}()` };
+            if (caller.symbol !== fr.sym)
+              close({ file: caller.file, sym: caller.symbol, entryLine: caller.line, hops: [hop2, ...fr.hops], depth: fr.depth + 1 }, true);
+            continue;
+          }
           const key = `${caller.file}#${caller.symbol ?? caller.line}`;
-          if (visited.has(key)) continue;
-          visited.add(key);
           const hop = { file: caller.file, line: caller.line, symbol: caller.symbol, why: `calls ${fr.sym}()` };
-          queue.push({ file: caller.file, sym: caller.symbol, entryLine: caller.line, hops: [hop, ...fr.hops], depth: fr.depth + 1 });
+          const frame = { file: caller.file, sym: caller.symbol, entryLine: caller.line, hops: [hop, ...fr.hops], depth: fr.depth + 1 };
+          if (visited.has(key)) {
+            close(frame, true);
+            continue;
+          }
+          visited.add(key);
+          queue.push(frame);
         }
       }
     }
@@ -40069,103 +40240,6 @@ function declaredRange(repo, manifestRel, pkg) {
   return void 0;
 }
 
-// src/deps.ts
-function fixedVersionOf(f) {
-  if (f.fixedVersion) return f.fixedVersion;
-  const m = /\(fixed in ([^)]+)\)/i.exec(f.message ?? "");
-  return m ? m[1].trim() : void 0;
-}
-var REACH_RANK = { runtime: 0, unproven: 1, toolchain: 2 };
-function worseReachability(a, b) {
-  if (!a) return b;
-  if (!b) return a;
-  return REACH_RANK[a] <= REACH_RANK[b] ? a : b;
-}
-function worseSeverity(a, b) {
-  return SEVERITIES2.indexOf(a) <= SEVERITIES2.indexOf(b) ? a : b;
-}
-function locationsOf2(f) {
-  if (f.locations?.length) return f.locations;
-  if (f.sink) return [{ file: f.sink.file, line: f.sink.line, ...f.version ? { version: f.version } : {} }];
-  return [];
-}
-var UNGROUPED = "\0";
-function keyOf3(f) {
-  return f.pkg?.trim() || UNGROUPED + f.id;
-}
-function compareVersions(a, b) {
-  const split = (v) => {
-    const at2 = v.search(/[-+]/);
-    const core = (at2 === -1 ? v : v.slice(0, at2)).split(".").map((x) => Number.parseInt(x, 10));
-    return { core, pre: at2 === -1 ? "" : v.slice(at2 + 1) };
-  };
-  const va = split(a);
-  const vb = split(b);
-  for (let i2 = 0; i2 < Math.max(va.core.length, vb.core.length); i2++) {
-    const na = va.core[i2] ?? 0;
-    const nb = vb.core[i2] ?? 0;
-    if (!Number.isFinite(na) || !Number.isFinite(nb)) {
-      const c2 = byStr(String(va.core[i2] ?? ""), String(vb.core[i2] ?? ""));
-      if (c2) return c2;
-      continue;
-    }
-    if (na !== nb) return na - nb;
-  }
-  if (va.pre === vb.pre) return 0;
-  if (!va.pre) return 1;
-  if (!vb.pre) return -1;
-  return byStr(va.pre, vb.pre);
-}
-function groupAdvisoriesByPackage(findings) {
-  const byPkg = /* @__PURE__ */ new Map();
-  for (const f of findings) {
-    const k = keyOf3(f);
-    const list2 = byPkg.get(k);
-    if (list2) list2.push(f);
-    else byPkg.set(k, [f]);
-  }
-  const rows = [];
-  for (const [key, group2] of byPkg) {
-    const advisories = group2.slice().sort(compareWithinStatus);
-    const lead = advisories[0];
-    const versions = [...new Set(group2.flatMap((f) => [f.version, ...locationsOf2(f).map((l) => l.version)]).filter((v) => Boolean(v)))].sort(
-      byStr
-    );
-    const locByKey = /* @__PURE__ */ new Map();
-    for (const f of group2) for (const l of locationsOf2(f)) locByKey.set(`${l.version ?? ""}|${l.file}|${l.line ?? ""}`, l);
-    const epss = group2.map((f) => f.epss).filter((e) => typeof e === "number");
-    const fixes = [...new Set(group2.map(fixedVersionOf).filter((v) => Boolean(v)))];
-    const reach = group2.map((f) => f.reachability).reduce(worseReachability, void 0);
-    rows.push({
-      pkg: key.startsWith(UNGROUPED) ? lead.pkg ?? lead.title : key,
-      versions,
-      worst: group2.reduce((s, f) => worseSeverity(s, f.severity), "info"),
-      worstRisk: Math.max(...group2.map(rankScore)),
-      count: group2.length,
-      kev: group2.filter((f) => f.kev).length,
-      ...epss.length ? { maxEpss: Math.max(...epss) } : {},
-      // Several advisories on one package name several fixed versions; the
-      // highest is the one upgrade that clears them all.
-      ...fixes.length ? { fixedVersion: fixes.reduce((a, b) => compareVersions(a, b) >= 0 ? a : b) } : {},
-      ...reach ? { reachability: reach } : {},
-      locations: [...locByKey.entries()].sort((a, b) => byStr(a[0], b[0])).map(([, l]) => l),
-      advisories
-    });
-  }
-  return rows.sort(
-    (a, b) => b.worstRisk - a.worstRisk || SEVERITIES2.indexOf(a.worst) - SEVERITIES2.indexOf(b.worst) || b.count - a.count || byStr(a.pkg, b.pkg)
-  );
-}
-function packageLines(findings) {
-  return groupAdvisoriesByPackage(findings).map((r) => {
-    const bits = [`${r.worst}`, `${r.count} advisor${r.count === 1 ? "y" : "ies"}`];
-    if (r.kev) bits.push(`${r.kev} KEV`);
-    if (r.reachability) bits.push(r.reachability);
-    bits.push(r.fixedVersion ? `upgrade to ${r.fixedVersion}` : "no fix published");
-    return `${r.pkg}${r.versions.length ? `@${r.versions.join(",")}` : ""} \u2014 ${bits.join(" \xB7 ")}`;
-  });
-}
-
 // src/stack.ts
 var ECOSYSTEM_LANGUAGES = {
   node: ["javascript"],
@@ -40743,7 +40817,7 @@ import { existsSync as existsSync25, readFileSync as readFileSync32 } from "fs";
 import { join as join52 } from "path";
 
 // src/tools/scoring.ts
-import { existsSync as existsSync21, mkdirSync as mkdirSync10, readFileSync as readFileSync29, statSync as statSync16, writeFileSync as writeFileSync12 } from "fs";
+import { existsSync as existsSync21, mkdirSync as mkdirSync10, readFileSync as readFileSync29, statSync as statSync17, writeFileSync as writeFileSync12 } from "fs";
 import { gunzipSync as gunzipSync2 } from "zlib";
 import { homedir as homedir4 } from "os";
 import { join as join47 } from "path";
@@ -40842,7 +40916,7 @@ function cacheDir() {
 }
 function fresh2(path) {
   try {
-    return existsSync21(path) && Date.now() - statSync16(path).mtimeMs < TTL_MS;
+    return existsSync21(path) && Date.now() - statSync17(path).mtimeMs < TTL_MS;
   } catch {
     return false;
   }
@@ -41575,6 +41649,7 @@ function parseIdVerdictRows(raw, opts) {
     const bad = [];
     if (typeof r.id !== "string") bad.push(badField("id", r.id, "a string"));
     if (!opts.verdicts.includes(r.verdict)) bad.push(notInVocabulary("verdict", r.verdict, opts.verdicts));
+    for (const field2 of opts.text ?? []) if (r[field2] != null && typeof r[field2] !== "string") bad.push(badField(field2, r[field2], "a string"));
     if (bad.length) {
       dropped.push({ index, reason: bad.join(", ") });
       continue;
@@ -44857,13 +44932,17 @@ async function runScan2(args2) {
   let final = nextDossier;
   let mergedNote = "";
   if (prev) {
-    final = mergeDossier(prev, nextDossier);
+    final = mergeDossier(prev, nextDossier, { partial: !!include2?.length });
     mergedNote = ` \xB7 merged into ${prev.findings.length} prior finding(s)`;
     const reNoised = demoteNoise(final.findings, repo, { includeTests });
     final = {
       ...final,
       findings: reNoised.findings,
-      manifest: { ...final.manifest, ...reNoised.downgraded.length ? { downgraded: reNoised.downgraded } : {} }
+      manifest: {
+        ...final.manifest,
+        counts: { findings: reNoised.findings.length, bySeverity: countBySeverity(reNoised.findings) },
+        ...reNoised.downgraded.length ? { downgraded: reNoised.downgraded } : {}
+      }
     };
   }
   stage("write", `writing the dossier to ${out2}\u2026`);
@@ -44960,7 +45039,7 @@ async function runScan2(args2) {
   }
   if (truncation?.candidates) {
     println(
-      `  \u26A0\uFE0F  showing top ${maxCandidates} of ${truncation.total} candidates \u2014 ${truncation.candidates} not shown. Raise --max-candidates or narrow --scope.`
+      `  \u26A0\uFE0F  showing top ${truncation.total - truncation.candidates} of ${truncation.total} candidates \u2014 ${truncation.candidates} not shown. Raise --max-candidates or narrow --scope.`
     );
   }
   if (truncation?.files) {
@@ -44980,7 +45059,7 @@ import { mkdirSync as mkdirSync17, writeFileSync as writeFileSync18 } from "fs";
 import { join as join66, resolve as resolve20 } from "path";
 
 // src/stage.ts
-import { mkdirSync as mkdirSync16, writeFileSync as writeFileSync17, readFileSync as readFileSync38, readdirSync as readdirSync6, statSync as statSync17 } from "fs";
+import { mkdirSync as mkdirSync16, writeFileSync as writeFileSync17, readFileSync as readFileSync38, readdirSync as readdirSync6, statSync as statSync18 } from "fs";
 import { join as join65, resolve as resolve19 } from "path";
 function stageFiles(stem2) {
   return { todo: `${stem2}.todo.json`, md: `${stem2}.md` };
@@ -45040,7 +45119,7 @@ function collectApplyFiles(applyPath, dirRegex) {
   const abs = resolve19(applyPath);
   let isDir = false;
   try {
-    isDir = statSync17(abs).isDirectory();
+    isDir = statSync18(abs).isDirectory();
   } catch {
   }
   if (isDir) {
@@ -45290,11 +45369,10 @@ async function runImport(args2) {
 
 // src/commands/logs.ts
 import { resolve as resolve22, join as join68, dirname as dirname18, extname as extname6, sep as sep13 } from "path";
-import { existsSync as existsSync36, statSync as statSync19, readdirSync as readdirSync7, mkdirSync as mkdirSync18, writeFileSync as writeFileSync19, openSync as openSync3, readSync as readSync3, closeSync as closeSync3 } from "fs";
+import { existsSync as existsSync36, statSync as statSync20, readdirSync as readdirSync7, mkdirSync as mkdirSync18, writeFileSync as writeFileSync19, openSync as openSync3, readSync as readSync3, closeSync as closeSync3 } from "fs";
 
 // src/logs/analyze.ts
-import { createReadStream, statSync as statSync18 } from "fs";
-import { createInterface } from "readline";
+import { createReadStream, statSync as statSync19 } from "fs";
 import { relative as relative16, sep as sep12 } from "path";
 
 // src/logs/detect.ts
@@ -46009,14 +46087,27 @@ function estimateTotalLines(sizeBytes, bytesRead, linesRead) {
   const avgBytesPerLine = bytesRead / linesRead;
   return avgBytesPerLine > 0 ? Math.max(linesRead, Math.round(sizeBytes / avgBytesPerLine)) : linesRead;
 }
+async function* lineBatches(chunks) {
+  const strip = (l) => l.endsWith("\r") ? l.slice(0, -1) : l;
+  let held = [];
+  for await (const chunk of chunks) {
+    const parts2 = chunk.split("\n");
+    held.push(parts2[0]);
+    if (parts2.length === 1) continue;
+    parts2[0] = held.join("");
+    held = [parts2.pop()];
+    yield parts2.map(strip);
+  }
+  const last = held.join("");
+  if (last) yield [strip(last)];
+}
 async function analyzeFile(absPath, relPath, opts, state) {
   let sizeBytes = 0;
   try {
-    sizeBytes = statSync18(absPath).size;
+    sizeBytes = statSync19(absPath).size;
   } catch {
   }
   const stream = createReadStream(absPath, { encoding: "utf8" });
-  const rl = createInterface({ input: stream, crlfDelay: Infinity });
   let fmt = opts.format;
   const sample = [];
   const pending2 = [];
@@ -46033,29 +46124,30 @@ async function analyzeFile(absPath, relPath, opts, state) {
     }
     processEvent(state, relPath, n, parseLine(fmt, line2), opts);
   };
-  for await (const raw of rl) {
-    if (state.budgetRemaining <= 0) {
-      stoppedAtBudget = true;
-      break;
+  reading: for await (const batch of lineBatches(stream)) {
+    for (const raw of batch) {
+      if (state.budgetRemaining <= 0) {
+        stoppedAtBudget = true;
+        break reading;
+      }
+      lineNo++;
+      state.budgetRemaining--;
+      if (fmt === void 0) {
+        pending2.push({ lineNo, raw });
+        if (raw.trim().length > 0) sample.push(raw);
+        if (sample.length < 50) continue;
+        fmt = detectFormat(sample);
+        for (const p of pending2) runOne(p.lineNo, p.raw);
+        pending2.length = 0;
+        continue;
+      }
+      runOne(lineNo, raw);
     }
-    lineNo++;
-    state.budgetRemaining--;
-    if (fmt === void 0) {
-      pending2.push({ lineNo, raw });
-      if (raw.trim().length > 0) sample.push(raw);
-      if (sample.length < 50) continue;
-      fmt = detectFormat(sample);
-      for (const p of pending2) runOne(p.lineNo, p.raw);
-      pending2.length = 0;
-      continue;
-    }
-    runOne(lineNo, raw);
   }
   if (fmt === void 0) {
     fmt = detectFormat(sample);
     for (const p of pending2) runOne(p.lineNo, p.raw);
   }
-  rl.close();
   stream.destroy();
   if (longLines > 0) {
     state.truncation.push(`${relPath}: ${longLines} line(s) exceeded ${MAX_LINE_LEN} chars \u2014 truncated before matching`);
@@ -46339,13 +46431,13 @@ function expandInputs(inputs) {
   for (const raw of inputs) {
     const p = resolve22(raw);
     if (!existsSync36(p)) throw new Error(`path not found: ${raw}`);
-    const st = statSync19(p);
+    const st = statSync20(p);
     if (st.isDirectory()) {
       for (const entry2 of readdirSync7(p).sort(byStr)) {
         const full = join68(p, entry2);
         let est;
         try {
-          est = statSync19(full);
+          est = statSync20(full);
         } catch {
           continue;
         }
@@ -46869,7 +46961,8 @@ function applyVerdicts(dossier, verdicts) {
     if (!v) return f;
     applied++;
     if (f.status !== "open" && f.verdict !== v.verdict) reVerdicted.push({ id: f.id, from: f.verdict, to: v.verdict, wasStatus: f.status });
-    const status = nextStatus(v.verdict, f.severity);
+    const replayed = f.status !== "open" && f.verdict === v.verdict && hasStageBlock(f.message, "Revalidation");
+    const status = replayed ? f.status : nextStatus(v.verdict, f.severity);
     if (v.verdict === "unsupported" && isHigh(f.severity)) keptForHuman.push({ id: f.id, verdict: v.verdict, severity: f.severity });
     if (status === "confirmed") confirmed++;
     else if (status === "dismissed") dismissed++;
@@ -46889,7 +46982,9 @@ function applyVerdicts(dossier, verdicts) {
       next.severity = v.severity;
       next.demonstratedSeverity = v.severity;
     }
-    if (v.note) next.message = withStageNote(f.message, "Verdict", v.verdict, v.note);
+    const changed = f.verdict !== v.verdict;
+    if (changed && !(v.brocard && v.verdict === "refuted")) delete next.brocard;
+    if (v.note || changed && hasStageBlock(f.message, "Verdict")) next.message = withStageNote(f.message, "Verdict", v.verdict, v.note);
     return next;
   });
   reVerdicted.sort((a, b) => byStr(a.id, b.id));
@@ -46902,6 +46997,7 @@ function parseVerdicts(raw) {
     wrapperKeys: ["verdicts"],
     label: "verdicts",
     verdicts: VERDICTS,
+    text: ["note", "exploitPath"],
     build: (v, verdict) => ({
       id: v.id,
       verdict,
@@ -50115,7 +50211,7 @@ function runCheck(args2) {
 }
 
 // src/commands/render.ts
-import { existsSync as existsSync42, statSync as statSync20 } from "fs";
+import { existsSync as existsSync42, statSync as statSync21 } from "fs";
 import { resolve as resolve38 } from "path";
 
 // src/render/deliver.ts
@@ -52045,7 +52141,8 @@ function dependencySection(ctx) {
     const main2 = [
       lead.cve ?? lead.aliases?.[0] ?? oneLine2(lead.title, 60),
       r.kev ? "\u{1F6A8} KEV" : "",
-      typeof r.maxEpss === "number" ? `EPSS ${(r.maxEpss * 100).toFixed(1)}%` : ""
+      typeof lead.epss === "number" ? `EPSS ${(lead.epss * 100).toFixed(1)}%` : "",
+      typeof r.maxEpss === "number" && r.maxEpss > (lead.epss ?? -1) ? `package max EPSS ${(r.maxEpss * 100).toFixed(1)}%` : ""
     ].filter(Boolean).join(" \xB7 ");
     const runtime = r.reachability === "toolchain" ? "no (build/dev)" : r.reachability === "runtime" ? "yes" : "?";
     const versions = r.versions.length ? capList(r.versions, 3) : "\u2014";
@@ -52821,7 +52918,7 @@ function deliverReport(run2, dossier, opts = {}) {
 function groundingOf(dossier, run2) {
   const repo = dossier.manifest.repo;
   try {
-    if (!repo || !existsSync42(repo) || !statSync20(repo).isDirectory()) return void 0;
+    if (!repo || !existsSync42(repo) || !statSync21(repo).isDirectory()) return void 0;
   } catch {
     return void 0;
   }
@@ -53034,7 +53131,7 @@ import { join as join84, resolve as resolve40 } from "path";
 
 // src/powered/agent.ts
 import { spawnSync as spawnSync3 } from "child_process";
-import { statSync as statSync21 } from "fs";
+import { statSync as statSync22 } from "fs";
 function resolveTemplate(tpl) {
   const parts2 = tpl.trim().split(/\s+/).filter(Boolean);
   if (!parts2.length) throw new Error("empty agent template");
@@ -53058,7 +53155,7 @@ var defaultSpawn = (cmd, args2, cwd) => {
 };
 function outputStamp(p) {
   try {
-    const s = statSync21(p, { bigint: true });
+    const s = statSync22(p, { bigint: true });
     return s.size > 0n ? `${s.ino}:${s.mtimeNs}:${s.size}` : void 0;
   } catch {
     return void 0;
@@ -53117,8 +53214,8 @@ function rowsOf(stage, parsed2) {
 var STAGES2 = {
   context: {
     crossCheckable: false,
-    emit(repo, run2, _dossier, md) {
-      const scan2 = scanRepo2(repo);
+    emit(repo, run2, _dossier, md, scanned) {
+      const scan2 = scanned();
       const scaffold = buildContextScaffold(repo, scan2, buildAttackSurface(scan2));
       const wl = join83(run2, "CONTEXT.scaffold.json");
       writeFileSync26(wl, JSON.stringify(scaffold, null, 2));
@@ -53129,8 +53226,8 @@ var STAGES2 = {
   },
   assumptions: {
     crossCheckable: false,
-    emit(repo, run2, _dossier, md) {
-      const items = buildAssumptionWorklist(scanRepo2(repo));
+    emit(repo, run2, _dossier, md, scanned) {
+      const items = buildAssumptionWorklist(scanned());
       const f = stageFiles("ASSUMPTIONS");
       const worklist = emitWorklist(run2, f, items, () => renderAssumptionsMd(items, loadContextDoc(run2)), { md });
       return { worklist, outName: "ASSUMPTIONS.json" };
@@ -53163,16 +53260,16 @@ var STAGES2 = {
   // contained none of the app's routes at all.
   guards: {
     crossCheckable: false,
-    emit(repo, run2, _dossier, md) {
-      const scan2 = scanRepo2(repo);
+    emit(repo, run2, _dossier, md, scanned) {
+      const scan2 = scanned();
       const opts = { detected: runStack(run2) };
       const rows = buildGuardMatrix(scan2, "auth", [], opts);
       const f = stageFiles("GUARDS");
       const worklist = emitWorklist(run2, f, rows, () => renderGuardsMd(rows, loadContextDoc(run2), "auth", hasMarker(scan2, "auth", [], opts)), { md });
       return { worklist, outName: "GUARDS.json" };
     },
-    applyPure: (repo, run2, dossier, raw) => {
-      const byId = new Map(buildGuardMatrix(scanRepo2(repo), "auth", [], { detected: detectedIds(dossier.manifest.frameworks) }).map((r) => [r.id, r]));
+    applyPure: (repo, run2, dossier, raw, scanned) => {
+      const byId = new Map(buildGuardMatrix(scanned(), "auth", [], { detected: detectedIds(dossier.manifest.frameworks) }).map((r) => [r.id, r]));
       const discoveries = rowsOf("guards", parseGuardVerdicts(raw)).filter((r) => r.verdict === "unguarded").map((r) => {
         const at2 = byId.get(r.id);
         return at2 ? guardDiscovery(at2, r.note) : void 0;
@@ -53186,16 +53283,16 @@ var STAGES2 = {
   // should already know about when it picks where to look.
   throttle: {
     crossCheckable: false,
-    emit(repo, run2, _dossier, md) {
-      const scan2 = scanRepo2(repo);
+    emit(repo, run2, _dossier, md, scanned) {
+      const scan2 = scanned();
       const opts = { detected: runStack(run2) };
       const rows = buildGuardMatrix(scan2, "throttle", [], opts);
       const f = stageFiles(LENSES2.throttle.stem);
       const worklist = emitWorklist(run2, f, rows, () => renderGuardsMd(rows, loadContextDoc(run2), "throttle", hasMarker(scan2, "throttle", [], opts)), { md });
       return { worklist, outName: "THROTTLE.json" };
     },
-    applyPure: (repo, run2, dossier, raw) => {
-      const byId = new Map(buildGuardMatrix(scanRepo2(repo), "throttle", [], { detected: detectedIds(dossier.manifest.frameworks) }).map((r) => [r.id, r]));
+    applyPure: (repo, run2, dossier, raw, scanned) => {
+      const byId = new Map(buildGuardMatrix(scanned(), "throttle", [], { detected: detectedIds(dossier.manifest.frameworks) }).map((r) => [r.id, r]));
       const discoveries = rowsOf("throttle", parseGuardVerdicts(raw, "throttle")).filter((r) => r.verdict === "unthrottled").map((r) => {
         const at2 = byId.get(r.id);
         return at2 ? guardDiscovery(at2, r.note, "throttle") : void 0;
@@ -53206,8 +53303,8 @@ var STAGES2 = {
   },
   investigate: {
     crossCheckable: false,
-    emit(repo, run2, dossier, md) {
-      const surface = buildAttackSurface(scanRepo2(repo));
+    emit(repo, run2, dossier, md, scanned) {
+      const surface = buildAttackSurface(scanned());
       const regions = buildInvestigateWorklist(surface, dossier.graph, [], void 0, buildClassHunts(dossier.manifest, surface));
       const f = stageFiles("INVESTIGATE");
       const worklist = emitWorklist(run2, f, investigateTodo(regions), () => renderInvestigateMd(regions, loadContextDoc(run2)), { md });
@@ -53338,16 +53435,19 @@ function runPipeline(opts) {
     scanCore(opts.repo, opts.run, opts.scanOpts ?? {});
     actions.push("scan");
   }
+  let shared;
+  const scanned = () => shared ??= scanRepo2(opts.repo);
   for (const name2 of opts.stages) {
     const stage = STAGES2[name2];
     const dossier2 = loadDossier(opts.run);
-    const { worklist, outName } = stage.emit(opts.repo, opts.run, dossier2, opts.md ?? wantsMdTwin());
+    const { worklist, outName } = stage.emit(opts.repo, opts.run, dossier2, opts.md ?? wantsMdTwin(), scanned);
     actions.push(`emit:${name2}`);
     emitted.push({ stage: name2, worklist, outName });
     if (!opts.powered) continue;
     const outPath = join83(opts.run, outName);
     const instruction = `${stage.instruction(opts.repo, opts.run, worklist, outPath)} ${SOLE_OUTPUT(outPath)}`;
     const r = opts.runner.fill({ stage: name2, run: opts.run, worklist, outPath, instruction });
+    shared = void 0;
     externalCalls++;
     actions.push(`fill:${name2}`);
     if (!r.ok) {
@@ -53364,14 +53464,15 @@ function runPipeline(opts) {
     }
     if (!stage.applyPure) continue;
     const after = loadDossier(opts.run);
-    const primary = stage.applyPure(opts.repo, opts.run, after, readFileSync46(outPath, "utf8"));
+    const primary = stage.applyPure(opts.repo, opts.run, after, readFileSync46(outPath, "utf8"), scanned);
     if (opts.crossRunner && stage.crossCheckable) {
       const crossPath = join83(opts.run, `${outName}.cross.json`);
       const crossInstr = `${stage.instruction(opts.repo, opts.run, worklist, crossPath)} ${SOLE_OUTPUT(crossPath)}`;
       const cr = opts.crossRunner.fill({ stage: `${name2}:cross`, run: opts.run, worklist, outPath: crossPath, instruction: crossInstr });
+      shared = void 0;
       externalCalls++;
       if (cr.ok) {
-        const cross = stage.applyPure(opts.repo, opts.run, after, readFileSync46(crossPath, "utf8"));
+        const cross = stage.applyPure(opts.repo, opts.run, after, readFileSync46(crossPath, "utf8"), scanned);
         const rec = reconcileCrossCheck(primary, cross);
         escalated.push(...rec.escalated);
         persistFindings(opts.run, after, rec.findings);
@@ -55646,10 +55747,10 @@ var COMMAND_HANDLERS = {
 };
 
 // src/mcp/stdio.ts
-import { createInterface as createInterface2 } from "readline";
+import { createInterface } from "readline";
 
 // src/mcp/handlers.ts
-import { existsSync as existsSync50, readFileSync as readFileSync49, realpathSync as realpathSync13, statSync as statSync22 } from "fs";
+import { existsSync as existsSync50, readFileSync as readFileSync49, realpathSync as realpathSync13, statSync as statSync23 } from "fs";
 import { isAbsolute as isAbsolute12, join as join91, resolve as resolve45, sep as sep16 } from "path";
 
 // src/run-lock.ts
@@ -55899,7 +56000,7 @@ function handleRead(args2, repo, run2) {
   if (!allowed.some((root) => real === root || real.startsWith(root + sep16))) {
     throw new ToolError(`path is outside the repo and its run: ${raw}. Use your own file tool for anything else.`);
   }
-  const st = statSync22(real);
+  const st = statSync23(real);
   if (!st.isFile()) throw new ToolError(`not a file: ${raw}`);
   if (st.size > MAX_READ_BYTES) throw new ToolError(`file is too large to read (${st.size} bytes): ${raw}`);
   const lines5 = readFileSync49(real, "utf8").split("\n");
@@ -56396,7 +56497,7 @@ function str4(v) {
 var DECLARED = new Set([...TOOLS3, ...WRITE_TOOLS].map((t) => t.name));
 
 // src/mcp/resources.ts
-import { existsSync as existsSync51, readdirSync as readdirSync10, readFileSync as readFileSync50, realpathSync as realpathSync14, statSync as statSync23 } from "fs";
+import { existsSync as existsSync51, readdirSync as readdirSync10, readFileSync as readFileSync50, realpathSync as realpathSync14, statSync as statSync24 } from "fs";
 import { basename as basename10, dirname as dirname19, join as join92, resolve as resolve46, sep as sep17 } from "path";
 import { fileURLToPath as fileURLToPath5 } from "url";
 var SKILL_NAME = "ultrasec";
@@ -56437,7 +56538,7 @@ function readResource(uri, moduleDir) {
   if (targetReal !== rootReal && !targetReal.startsWith(rootReal + sep17)) {
     throw new ResourceError(`resource path escapes the skill root: ${uri}`);
   }
-  if (!statSync23(targetReal).isFile()) throw new ResourceError(`not a file: ${uri}`);
+  if (!statSync24(targetReal).isFile()) throw new ResourceError(`not a file: ${uri}`);
   return { uri, mimeType: "text/markdown", text: readFileSync50(targetReal, "utf8") };
 }
 var ResourceError = class extends Error {
@@ -56650,7 +56751,7 @@ async function runStdioServer(opts = {}) {
   const drainToLimit = async () => {
     while (inFlight.size >= MAX_IN_FLIGHT) await Promise.race(inFlight);
   };
-  const rl = createInterface2({ input, terminal: false });
+  const rl = createInterface({ input, terminal: false });
   try {
     for await (const line2 of rl) {
       const trimmed = line2.trim();
