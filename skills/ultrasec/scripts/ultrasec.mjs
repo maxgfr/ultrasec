@@ -32347,6 +32347,9 @@ function localDefNames(symbols) {
   return names;
 }
 function enclosingSymbolName(symbols, line2) {
+  return enclosingSymbol2(symbols, line2)?.name;
+}
+function enclosingSymbol2(symbols, line2) {
   let best;
   for (const s of symbols) {
     if (REFERENCE_KINDS9.has(s.kind)) continue;
@@ -32356,7 +32359,7 @@ function enclosingSymbolName(symbols, line2) {
       best = s;
     }
   }
-  return best?.name;
+  return best;
 }
 function recordToFileScan(f) {
   const spec = langForFile(f.rel);
@@ -36866,7 +36869,7 @@ var SENSITIVE_NAME_RE = /\b(pass(word|wd)?|secret|token|api[_-]?key|authorizatio
 function severityRank4(s) {
   return SEVERITIES2.indexOf(s);
 }
-function enclosingSymbol2(file, line2) {
+function enclosingSymbol3(file, line2) {
   let best;
   for (const s of file.symbols) if (s.line <= line2 && (!best || s.line > best.line)) best = s;
   return best?.name;
@@ -36895,7 +36898,7 @@ function enumerateSensitiveLogCandidates(scan2, opts = {}) {
         title: `Sensitive data logged via ${sink.callee}()`,
         severity: "medium",
         confidence: "low",
-        sink: { file: file.rel, line: sink.line, kind: "log", symbol: enclosingSymbol2(file, sink.line) },
+        sink: { file: file.rel, line: sink.line, kind: "log", symbol: enclosingSymbol3(file, sink.line) },
         message: `Possible sensitive-data log write at ${file.rel}:${sink.line} (${reasons.join("; ")}): \`${truncateEvidence(redactSecrets(redacted.trim()))}\`. Verify this isn't a live credential/PII before it ships to a log sink \u2014 redact or drop the field. A CRLF-stripping logger or redaction middleware already in place downgrades this to a hardening note.`,
         tool: "ultrasec",
         references: [cweUrl("CWE-532")],
@@ -48638,8 +48641,9 @@ function buildGuardMatrix(scan2, lens = "auth", extraMarkers = [], opts = {}) {
     }
     const byHandler = /* @__PURE__ */ new Map();
     for (const s of sources) {
-      const handler = enclosingSymbolName(file.symbols, s.line);
-      const key = handler ?? MODULE_SCOPE;
+      const symbol2 = enclosingSymbol2(file.symbols, s.line);
+      const handler = symbol2?.name;
+      const key = symbol2 ? `${symbol2.name}:${symbol2.line}` : MODULE_SCOPE;
       const at2 = byHandler.get(key);
       if (at2) {
         at2.reads++;
@@ -48674,11 +48678,13 @@ function buildGuardMatrix(scan2, lens = "auth", extraMarkers = [], opts = {}) {
       const scope = parts2.reduce((weakest, p) => SCOPE_STRENGTH[p.scope] < SCOPE_STRENGTH[weakest] ? p.scope : weakest, "symbol");
       const guards = markers.filter((m) => parts2.some((p) => m.line >= p.from && m.line <= p.to));
       const wraps = parts2.slice(1).map((p) => p.h.handler);
+      const nth = groups.filter((g) => g.h.handler === h.handler && g.h.line < group2.h.line).length;
+      const name2 = `${h.handler ?? ""}${nth ? `#${nth + 1}` : ""}`;
       rows.push({
         // The auth lens keeps its historical id, so a GUARDS.json written before
         // lenses existed still names the same rows. A throttle row is a
         // different question about the same handler and needs its own id.
-        id: shortHash2(lens === "auth" ? `guard:${file.rel}:${h.handler ?? ""}` : `guard:${lens}:${file.rel}:${h.handler ?? ""}`),
+        id: shortHash2(lens === "auth" ? `guard:${file.rel}:${name2}` : `guard:${lens}:${file.rel}:${name2}`),
         file: file.rel,
         line: h.line,
         ...h.handler ? { handler: h.handler } : {},

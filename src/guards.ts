@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { readText } from "./walk.js";
 import type { RepoScan } from "./scan.js";
-import { enclosingSymbolName } from "./scan.js";
+import { enclosingSymbol } from "./scan.js";
 import { langForFile, type Sym } from "./lang.js";
 import { findSources } from "./catalog.js";
 import { AUTH_MARKER, THROTTLE_MARKER } from "./context.js";
@@ -431,8 +431,9 @@ export function buildGuardMatrix(
     // symbol (module-level `req` handling, a bare script) groups under the file.
     const byHandler = new Map<string, { line: number; kinds: Set<string>; reads: number; handler?: string }>();
     for (const s of sources) {
-      const handler = enclosingSymbolName(file.symbols, s.line);
-      const key = handler ?? MODULE_SCOPE;
+      const symbol = enclosingSymbol(file.symbols, s.line);
+      const handler = symbol?.name;
+      const key = symbol ? `${symbol.name}:${symbol.line}` : MODULE_SCOPE;
       const at = byHandler.get(key);
       if (at) {
         at.reads++;
@@ -475,11 +476,14 @@ export function buildGuardMatrix(
       const scope = parts.reduce<GuardRow["scope"]>((weakest, p) => (SCOPE_STRENGTH[p.scope] < SCOPE_STRENGTH[weakest] ? p.scope : weakest), "symbol");
       const guards = markers.filter((m) => parts.some((p) => m.line >= p.from && m.line <= p.to));
       const wraps = parts.slice(1).map((p) => p.h.handler!);
+      // Two handlers of one name in a file: the first keeps the id the name alone gives.
+      const nth = groups.filter((g) => g.h.handler === h.handler && g.h.line < group.h.line).length;
+      const name = `${h.handler ?? ""}${nth ? `#${nth + 1}` : ""}`;
       rows.push({
         // The auth lens keeps its historical id, so a GUARDS.json written before
         // lenses existed still names the same rows. A throttle row is a
         // different question about the same handler and needs its own id.
-        id: shortHash(lens === "auth" ? `guard:${file.rel}:${h.handler ?? ""}` : `guard:${lens}:${file.rel}:${h.handler ?? ""}`),
+        id: shortHash(lens === "auth" ? `guard:${file.rel}:${name}` : `guard:${lens}:${file.rel}:${name}`),
         file: file.rel,
         line: h.line,
         ...(h.handler ? { handler: h.handler } : {}),

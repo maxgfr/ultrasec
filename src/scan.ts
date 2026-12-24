@@ -140,6 +140,11 @@ export function localDefNames(symbols: Sym[]): Set<string> {
  * would collide/diverge on the same line.
  */
 export function enclosingSymbolName(symbols: Sym[], line: number): string | undefined {
+  return enclosingSymbol(symbols, line)?.name;
+}
+
+/** The symbol itself: two classes of one file may each have a method of the same name. */
+export function enclosingSymbol(symbols: Sym[], line: number): Sym | undefined {
   let best: Sym | undefined;
   for (const s of symbols) {
     if (REFERENCE_KINDS.has(s.kind)) continue;
@@ -151,7 +156,7 @@ export function enclosingSymbolName(symbols: Sym[], line: number): string | unde
       best = s;
     }
   }
-  return best?.name;
+  return best;
 }
 
 /** Adapt one engine `FileRecord` to ultrasec's `FileScan`, or drop it when its

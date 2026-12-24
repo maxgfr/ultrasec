@@ -83,6 +83,26 @@ export function openOne(req, res) {
     expect(row(rows, "guardedOne")?.scope).not.toBe("file");
   });
 
+  it("does not merge two classes' handlers of the same name", () => {
+    const twins = matrixOf({
+      "views.py": `class Invoice(View):
+    @login_required
+    def post(self, request):
+        return pay(request.POST["amount"])
+
+
+class Refund(View):
+    def post(self, request):
+        return pay(request.POST["target"])
+`,
+    }).filter((r) => r.handler === "post");
+    expect(twins.map((r) => [r.line, r.state])).toEqual([
+      [3, "guarded"],
+      [8, "unguarded"],
+    ]);
+    expect(new Set(twins.map((r) => r.id)).size).toBe(2);
+  });
+
   it("asks nothing of code that reads no request data", () => {
     expect(rows.some((r) => r.file.endsWith("util.js"))).toBe(false);
   });
