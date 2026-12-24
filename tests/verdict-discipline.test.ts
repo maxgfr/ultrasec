@@ -128,3 +128,21 @@ describe("replaying a verdicts file", () => {
     expect(res.reVerdicted).toHaveLength(1);
   });
 });
+
+describe("a verdict that changes", () => {
+  const refuted = dossier(
+    applyVerdicts(dossier([finding("a", "high")]), [{ id: "a", verdict: "refuted", brocard: "outside-usage", note: "dead code" }]).findings,
+  );
+
+  it("takes the ground and the argument of the old one with it, even without a note", () => {
+    const f = applyVerdicts(refuted, [{ id: "a", verdict: "supported", exploitPath: "anon · ?id · rows" }]).findings[0]!;
+    expect(f.status).toBe("confirmed");
+    expect(f.brocard).toBeUndefined();
+    expect(f.message).toBe("m\n\nVerdict (supported)");
+  });
+
+  it("keeps both when the same verdict comes back without them", () => {
+    const f = applyVerdicts(refuted, [{ id: "a", verdict: "refuted" }]).findings[0]!;
+    expect(f).toEqual(refuted.findings[0]);
+  });
+});

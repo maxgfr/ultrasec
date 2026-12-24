@@ -379,7 +379,10 @@ export function applyVerdicts(dossier: Dossier, verdicts: VerdictInput[]): Apply
       next.severity = v.severity;
       next.demonstratedSeverity = v.severity;
     }
-    if (v.note) next.message = withStageNote(f.message, "Verdict", v.verdict, v.note);
+    // Another verdict: the ground and the argument of the old one go with it.
+    const changed = f.verdict !== v.verdict;
+    if (changed && !(v.brocard && v.verdict === "refuted")) delete next.brocard;
+    if (v.note || (changed && hasStageBlock(f.message, "Verdict"))) next.message = withStageNote(f.message, "Verdict", v.verdict, v.note);
     return next;
   });
 
