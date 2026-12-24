@@ -108,6 +108,10 @@ export const RUN_MARKER = "run.json";
 /** Everything the engine puts in `.work/`. */
 const WORK_ENTRIES = new Set([RUN_MARKER, "graph.json", "cache", "JOURNAL.md", "PACK-SUGGESTIONS.json", "orchestration", ".DS_Store"]);
 
+/** Where a file of the run is written before it takes its name; a killed process can leave one. */
+export const tempPath = (run: string, path: string): string => workPath(run, `${basename(path)}.${process.pid}.tmp`);
+const isWorkEntry = (name: string): boolean => WORK_ENTRIES.has(name) || /^[\w.]+\.\d+\.tmp$/.test(name);
+
 /** The engine keeps JSON alone in `cache/` (at the top level before `.work/` existed), under names that change with its version. */
 const isCacheEntry = (name: string): boolean => name.endsWith(".json") || name === ".DS_Store";
 
@@ -116,7 +120,7 @@ const isCacheEntry = (name: string): boolean => name.endsWith(".json") || name =
  * fills with files of known names: `.work/` and `cache/`. Paths from `dir`.
  */
 export function strangersIn(dir: string, entry: string): string[] {
-  const known = entry === WORK_DIR ? (n: string) => WORK_ENTRIES.has(n) : entry === "cache" ? isCacheEntry : undefined;
+  const known = entry === WORK_DIR ? isWorkEntry : entry === "cache" ? isCacheEntry : undefined;
   const path = join(dir, entry);
   if (!known || !lstatSync(path).isDirectory()) return [];
   return readdirSync(path)
@@ -162,7 +166,7 @@ function isWorkDir(dir: string): boolean {
   } catch {
     return false;
   }
-  if (!names.every((n) => WORK_ENTRIES.has(n))) return false;
+  if (!names.every(isWorkEntry)) return false;
   return isMarked(dir) || head(join(dir, "JOURNAL.md")).startsWith("# ultrasec ") || isGraph(readJson(join(dir, "graph.json")));
 }
 

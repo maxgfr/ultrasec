@@ -1,6 +1,6 @@
-import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync, readFileSync, existsSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { isOurs, readPath, workDir, workPath } from "./runlayout.js";
+import { canonicalPath, isOurs, readPath, tempPath, workDir, workPath } from "./runlayout.js";
 import { mergeGraphs, type Graph } from "./graph.js";
 import { byStr, carryStageNotes, eprintln } from "./util.js";
 import { redactSecrets } from "./redact.js";
@@ -97,6 +97,32 @@ function warnDuplicates(duplicates: DuplicateId[]): void {
   );
 }
 
+/**
+ * Write several files of a run, or none: each goes in full to a temporary file
+ * first, and only then takes its name. A write cut short (a full disk, a killed
+ * process) leaves the verdicts of the previous one readable.
+ */
+function replaceFiles(run: string, files: [path: string, text: string][]): void {
+  const staged = files.map(([path]) => tempPath(run, path));
+  try {
+    for (const [i, [path, text]] of files.entries()) {
+      writeFileSync(staged[i]!, text);
+      if (existsSync(path)) chmodSync(staged[i]!, statSync(path).mode);
+    }
+    for (const [i, [path, text]] of files.entries()) {
+      const target = canonicalPath(path); // a link stays one: its target is replaced
+      try {
+        renameSync(staged[i]!, target);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+        writeFileSync(target, text);
+      }
+    }
+  } finally {
+    for (const path of staged) rmSync(path, { force: true });
+  }
+}
+
 export function writeDossier(outDir: string, d: Dossier): void {
   // The invariant lives at the writer: whatever a stage produced, the file on
   // disk never carries two rows with one id.
@@ -112,14 +138,16 @@ export function writeDossier(outDir: string, d: Dossier): void {
   }
   d = { ...d, manifest, findings };
   mkdirSync(workDir(outDir), { recursive: true });
-  writeFileSync(join(outDir, "manifest.json"), JSON.stringify(d.manifest, null, 2));
-  writeFileSync(join(outDir, "findings.json"), JSON.stringify(d.findings, null, 2));
-  // The link-graph is the engine's own state — megabytes on a real monorepo and
-  // never meant to be opened by a reader — so it lives under `.work/`. A copy an
-  // older run left at the top is removed, so the two can never disagree.
-  writeFileSync(workPath(outDir, "graph.json"), JSON.stringify(d.graph, null, 2));
+  replaceFiles(outDir, [
+    // The link-graph is the engine's own state — megabytes on a real monorepo and
+    // never meant to be opened by a reader — so it lives under `.work/`. A copy an
+    // older run left at the top is removed, so the two can never disagree.
+    [workPath(outDir, "graph.json"), JSON.stringify(d.graph, null, 2)],
+    [join(outDir, "DOSSIER.md"), renderDossierMd(d)],
+    [join(outDir, "findings.json"), JSON.stringify(d.findings, null, 2)],
+    [join(outDir, "manifest.json"), JSON.stringify(d.manifest, null, 2)],
+  ]);
   if (isOurs(outDir, "graph.json")) rmSync(join(outDir, "graph.json"), { force: true });
-  writeFileSync(join(outDir, "DOSSIER.md"), renderDossierMd(d));
 }
 
 /** The graph a run without one loads as: a cleaned run keeps findings.json and
