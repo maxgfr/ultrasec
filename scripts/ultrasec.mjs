@@ -43186,6 +43186,12 @@ function deriveSeverity(input, fallback = "medium") {
 }
 
 // src/tools/osv.ts
+function fixedAfter(vuln, name2, version) {
+  const all2 = vuln.affected ?? [];
+  const own2 = all2.filter((a) => a.package?.name === name2);
+  const fixes = (own2.length ? own2 : all2).flatMap((a) => (a.ranges ?? []).filter((r) => r.type !== "GIT").flatMap((r) => (r.events ?? []).map((e) => e.fixed))).filter(Boolean).map(String).filter((f) => !version || compareVersions(f, version) > 0);
+  return fixes.length ? fixes.reduce((a, b) => compareVersions(a, b) <= 0 ? a : b) : void 0;
+}
 var osvScanner = {
   name: "osv-scanner",
   category: "dep",
@@ -43216,7 +43222,7 @@ var osvScanner = {
         for (const v of pkg.vulnerabilities ?? []) {
           const db = v.database_specific ?? {};
           const sevStr = groupSev.get(v.id) || db.severity || "";
-          const fixed = (v.affected ?? []).flatMap((a) => (a.ranges ?? []).flatMap((r) => (r.events ?? []).map((e) => e.fixed))).filter(Boolean)[0];
+          const fixed = fixedAfter(v, name2, version);
           const refs = (v.references ?? []).map((r) => r.url).filter(Boolean);
           out2.push(
             makeToolFinding({
@@ -43231,7 +43237,7 @@ var osvScanner = {
               references: refs,
               pkg: name2,
               version,
-              ...fixed ? { fixedVersion: String(fixed) } : {},
+              ...fixed ? { fixedVersion: fixed } : {},
               // v.id is usually a GHSA; v.aliases carries the CVE — the join key.
               aliases: [...v.aliases ?? [], ...cvesIn(refs)]
             })

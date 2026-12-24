@@ -72,6 +72,23 @@ describe("osv-scanner adapter", () => {
     const f = osvOne({ name: "p", version: "1.0.0" }, { id: "GHSA-x", database_specific: { severity: "CRITICAL" } }, { ids: ["GHSA-x"], max_severity: "" });
     expect(f.severity).toBe("critical");
   });
+  it("names the fix that follows the installed version", () => {
+    const range = (fixed: string, type = "SEMVER") => ({ type, events: [{ introduced: "0" }, { fixed }] });
+    const vuln = {
+      id: "GHSA-x",
+      affected: [
+        { package: { name: "p" }, ranges: [range("6367c36acbbd4c8a", "GIT"), range("5.7.2")] },
+        { package: { name: "p" }, ranges: [range("7.5.2")] },
+        { package: { name: "p" }, ranges: [range("8.0.1")] },
+        { package: { name: "p-esm" }, ranges: [range("7.4.0")] },
+      ],
+    };
+    const at = (version: string) => osvOne({ name: "p", version }, vuln, { ids: ["GHSA-x"], max_severity: "7.5" });
+    expect(at("7.3.0").fixedVersion).toBe("7.5.2");
+    expect(at("5.0.0").fixedVersion).toBe("5.7.2");
+    expect(at("9.0.0").fixedVersion).toBeUndefined();
+    expect(at("9.0.0").message).not.toContain("fixed in");
+  });
 });
 
 describe("semgrep / opengrep adapters", () => {

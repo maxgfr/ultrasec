@@ -2,7 +2,23 @@ import type { Finding } from "../types.js";
 import type { ToolAdapter } from "./run.js";
 import { makeToolFinding, firstCwe, cvesIn } from "./normalize.js";
 import { deriveSeverity } from "./cvss.js";
+import { compareVersions } from "../deps.js";
 import { exitProblem, hasKey, jsonReport } from "./report-check.js";
+
+/**
+ * The lowest fixed version above the installed one. An advisory lists one fix per
+ * maintained branch, sometimes for several packages, and commits for git ranges.
+ */
+function fixedAfter(vuln: any, name: string, version: string | undefined): string | undefined {
+  const all: any[] = vuln.affected ?? [];
+  const own = all.filter((a) => a.package?.name === name);
+  const fixes: string[] = (own.length ? own : all)
+    .flatMap((a) => (a.ranges ?? []).filter((r: any) => r.type !== "GIT").flatMap((r: any) => (r.events ?? []).map((e: any) => e.fixed)))
+    .filter(Boolean)
+    .map(String)
+    .filter((f) => !version || compareVersions(f, version) > 0);
+  return fixes.length ? fixes.reduce((a, b) => (compareVersions(a, b) <= 0 ? a : b)) : undefined;
+}
 
 // osv-scanner → dependency vulnerabilities (lockfile-driven). Deeply nested:
 // results[].packages[].vulnerabilities[]. Severity is not a label — derive it
@@ -37,9 +53,7 @@ export const osvScanner: ToolAdapter = {
         for (const v of pkg.vulnerabilities ?? []) {
           const db = v.database_specific ?? {};
           const sevStr: string = groupSev.get(v.id) || db.severity || "";
-          const fixed = (v.affected ?? [])
-            .flatMap((a: any) => (a.ranges ?? []).flatMap((r: any) => (r.events ?? []).map((e: any) => e.fixed)))
-            .filter(Boolean)[0];
+          const fixed = fixedAfter(v, name, version);
           const refs = (v.references ?? []).map((r: any) => r.url).filter(Boolean);
           out.push(
             makeToolFinding({
@@ -54,7 +68,7 @@ export const osvScanner: ToolAdapter = {
               references: refs,
               pkg: name,
               version,
-              ...(fixed ? { fixedVersion: String(fixed) } : {}),
+              ...(fixed ? { fixedVersion: fixed } : {}),
               // v.id is usually a GHSA; v.aliases carries the CVE — the join key.
               aliases: [...(v.aliases ?? []), ...cvesIn(refs)],
             }),
