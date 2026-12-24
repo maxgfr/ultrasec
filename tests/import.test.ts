@@ -73,6 +73,22 @@ describe("runImport (deepsec → dossier)", () => {
     expect(runRender(parseArgs(["render", "--run", run, "--strict"]))).toBe(1);
   });
 
+  it("keeps the decision on a finding that comes back under another slug and severity", async () => {
+    const entry = (vulnSlug: string, severity: string) => ({ title: "Raw query", severity, metadata: { filePath: "src/db.ts", lineNumbers: [3], vulnSlug } });
+    const file = join(dir, "deepsec.json");
+    const run = join(dir, ".ultrasec");
+    const again = async (...entries: object[]) => {
+      writeFileSync(file, JSON.stringify(entries));
+      expect(await runImport(parseArgs(["import", file, "--run", run, "--offline"]))).toBe(0);
+      return JSON.parse(readFileSync(join(run, "findings.json"), "utf8"));
+    };
+    const [first] = await again(entry("raw-query", "LOW"));
+    writeFileSync(join(run, "findings.json"), JSON.stringify([{ ...first, status: "dismissed", verdict: "refuted", exploitPath: "constant input" }]));
+    const after = await again(entry("sql-concat", "HIGH"));
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ id: first.id, status: "dismissed", verdict: "refuted", exploitPath: "constant input", severity: "high" });
+  });
+
   it("returns non-zero when the file has no parseable findings", async () => {
     const file = join(dir, "empty.json");
     writeFileSync(file, "[]");

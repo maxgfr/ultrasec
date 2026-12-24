@@ -31372,7 +31372,8 @@ function bumpConfidence(c2, agree) {
   return agree >= 2 ? "high" : c2;
 }
 function mergeCluster(group2) {
-  const rep = group2.slice().sort((a, b) => sevRank(a.severity) - sevRank(b.severity) || (b.risk ?? 0) - (a.risk ?? 0) || byStr(a.id, b.id))[0];
+  const ruled = (f) => Number(!!f.status && f.status !== "open");
+  const rep = group2.slice().sort((a, b) => ruled(b) - ruled(a) || sevRank(a.severity) - sevRank(b.severity) || (b.risk ?? 0) - (a.risk ?? 0) || byStr(a.id, b.id))[0];
   const sources = [...new Set(group2.flatMap((f) => f.sources ?? [f.tool]))].sort(byStr);
   const references = [...new Set(group2.flatMap((f) => f.references ?? []))];
   const aliases = [...new Set(group2.flatMap((f) => f.aliases ?? []).map((a) => a.toUpperCase()))].sort(byStr);
