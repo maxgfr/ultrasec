@@ -43215,7 +43215,7 @@ var osvScanner = {
         for (const g of pkg.groups ?? []) for (const id of g.ids ?? []) groupSev.set(id, g.max_severity);
         for (const v of pkg.vulnerabilities ?? []) {
           const db = v.database_specific ?? {};
-          const sevStr = groupSev.get(v.id) ?? db.severity ?? "";
+          const sevStr = groupSev.get(v.id) || db.severity || "";
           const fixed = (v.affected ?? []).flatMap((a) => (a.ranges ?? []).flatMap((r) => (r.events ?? []).map((e) => e.fixed))).filter(Boolean)[0];
           const refs = (v.references ?? []).map((r) => r.url).filter(Boolean);
           out2.push(

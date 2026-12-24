@@ -52,6 +52,13 @@ describe("gitleaks adapter", () => {
   });
 });
 
+/** The one finding of a single vulnerability, as osv-scanner reports it. */
+const osvOne = (pkg: { name: string; version: string }, vuln: object, group: object) =>
+  osvScanner.parse(
+    JSON.stringify({ results: [{ source: { path: "/repo/package-lock.json" }, packages: [{ package: pkg, vulnerabilities: [vuln], groups: [group] }] }] }),
+    "/repo",
+  )[0]!;
+
 describe("osv-scanner adapter", () => {
   const f = osvScanner.parse(fix("osv-scanner.json"), "/repo");
   it("derives severity from groups.max_severity and pulls cwe + fix", () => {
@@ -60,6 +67,10 @@ describe("osv-scanner adapter", () => {
     expect(f[0]!.cwe).toBe("CWE-77");
     expect(f[0]!.message).toContain("4.17.21");
     expect(f[0]!.references).toContain("https://nvd.nist.gov/vuln/detail/CVE-2021-23337");
+  });
+  it("falls back to the advisory's own severity when the group has no score", () => {
+    const f = osvOne({ name: "p", version: "1.0.0" }, { id: "GHSA-x", database_specific: { severity: "CRITICAL" } }, { ids: ["GHSA-x"], max_severity: "" });
+    expect(f.severity).toBe("critical");
   });
 });
 

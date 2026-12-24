@@ -36,7 +36,7 @@ export const osvScanner: ToolAdapter = {
         for (const g of pkg.groups ?? []) for (const id of g.ids ?? []) groupSev.set(id, g.max_severity);
         for (const v of pkg.vulnerabilities ?? []) {
           const db = v.database_specific ?? {};
-          const sevStr: string = groupSev.get(v.id) ?? db.severity ?? "";
+          const sevStr: string = groupSev.get(v.id) || db.severity || "";
           const fixed = (v.affected ?? [])
             .flatMap((a: any) => (a.ranges ?? []).flatMap((r: any) => (r.events ?? []).map((e: any) => e.fixed)))
             .filter(Boolean)[0];
