@@ -1,4 +1,5 @@
 import { SEVERITIES, type Confidence, type Finding, type PriorAnalysis, type Severity } from "../types.js";
+import { compareVersions } from "../deps.js";
 import { byStr } from "../util.js";
 import { pickCve } from "./normalize.js";
 
@@ -80,8 +81,12 @@ function mergeCluster(group: Finding[]): Finding {
   // The remediation survives the merge even when the representative is the one
   // scanner that didn't name it: grype outranks osv-scanner on severity often
   // enough that dropping to `...rep` alone loses the fixed version the cluster
-  // demonstrably knows.
-  const fixedVersion = group.map((f) => f.fixedVersion).find(Boolean);
+  // demonstrably knows. The highest one: a cluster spans installed versions, and
+  // the fix of the 1.x branch does nothing for the copy on 2.x.
+  const fixedVersion = group
+    .map((f) => f.fixedVersion)
+    .filter((v): v is string => !!v)
+    .reduce<string | undefined>((a, b) => (a && compareVersions(a, b) >= 0 ? a : b), undefined);
 
   const out: Finding = {
     ...rep,

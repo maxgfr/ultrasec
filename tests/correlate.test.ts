@@ -47,6 +47,12 @@ describe("correlate — dep (SCA) cross-tool merge", () => {
     ]);
   });
 
+  it("names the fix that clears every installed version, whatever the order", () => {
+    const a = { ...dep("osv-scanner", "CVE-2024-0001", "high", { pkg: "p", version: "1.0.0" }), fixedVersion: "1.0.1" };
+    const b = { ...dep("trivy", "CVE-2024-0001", "high", { pkg: "p", version: "2.0.0" }), fixedVersion: "2.0.1" };
+    expect([correlate([a, b]), correlate([b, a])].map((o) => o[0]!.fixedVersion)).toEqual(["2.0.1", "2.0.1"]);
+  });
+
   it("does NOT merge the same CVE across different packages", () => {
     const a = dep("trivy", "CVE-2024-0001", "high", { pkg: "lodash", version: "4.17.20" });
     const b = dep("trivy", "CVE-2024-0001", "high", { pkg: "underscore", version: "1.13.0" });
