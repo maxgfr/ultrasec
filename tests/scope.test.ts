@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { runScan } from "../src/commands/scan.js";
 import { scanRepo } from "../src/scan.js";
 import { parseArgs } from "../src/util.js";
+import { buildPruneMatcher, walk } from "../src/walk.js";
 
 const FIXTURE = join(import.meta.dirname, "fixtures", "vuln-express");
 
@@ -25,6 +26,18 @@ describe("scanRepo scoping", () => {
     const rels = scan.files.map((f) => f.rel);
     expect(rels).not.toContain("src/report.js");
     expect(rels).toContain("src/db.js");
+  });
+
+  // One pattern, three readers: the scan, the auditors' walk and the scanner
+  // output filter. A directory's name excludes what is in it in all of them.
+  it.each(["src", "src/", "./src", "./src/", "src/**", "**/src"])("--exclude %s leaves the whole directory out, everywhere", (pattern) => {
+    const kept = (rels: string[]) => rels.filter((r) => r.startsWith("src/"));
+    expect(kept(scanRepo(FIXTURE, { exclude: [pattern] }).files.map((f) => f.rel))).toEqual([]);
+    expect(kept(walk(FIXTURE, { exclude: [pattern] }).map((f) => f.rel))).toEqual([]);
+    const prune = buildPruneMatcher(FIXTURE, { exclude: [pattern] })!;
+    expect(prune("src/db.js")).toBe(true);
+    expect(prune("src/deep/er/db.js")).toBe(true);
+    expect(prune("srcs/db.js")).toBe(false);
   });
 
   it("max-files truncation is reported on the scan", () => {

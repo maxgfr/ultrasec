@@ -249,18 +249,20 @@ export function buildPruneMatcher(root: string, opts: PruneOptions): ((rel: stri
   return (rel: string): boolean => {
     if (vendored && underIgnoredDir(rel)) return true;
     if (excludeRes?.some((re) => re.test(rel))) return true;
-    if (!rules.length) return false;
-    // git ignores everything UNDER an ignored directory, and a `data/` rule
-    // matches the directory, not the files in it. The walker gets this for free
+    if (!rules.length && !excludeRes) return false;
+    // git ignores everything UNDER an ignored directory, and `--exclude legacy`
+    // leaves out what is in it; but both match the directory, not the files in
+    // it. The walker gets this for free
     // by testing each directory as it descends and never entering an ignored
     // one; a path-only matcher has to walk the ancestors itself. Ancestors are
     // tested first because git will not let a negation re-include a file whose
     // parent directory is excluded.
     let at = -1;
     while ((at = rel.indexOf("/", at + 1)) !== -1) {
-      if (engineIsIgnored(rules, rel.slice(0, at), true)) return true;
+      const dir = rel.slice(0, at);
+      if (excludeRes?.some((re) => re.test(dir)) || (rules.length && engineIsIgnored(rules, dir, true))) return true;
     }
-    return engineIsIgnored(rules, rel, false);
+    return rules.length > 0 && engineIsIgnored(rules, rel, false);
   };
 }
 

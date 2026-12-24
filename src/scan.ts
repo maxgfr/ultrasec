@@ -89,9 +89,14 @@ function toEngineOptions(repo: string, opts: ScanOptions): EngineScanOptions {
     return [t, `${t}/**`];
   });
   const include = [...(opts.include ?? []), ...scopeGlobs];
+  // A glob that names a directory excludes what is in it, as `walk.ts` prunes it.
+  const exclude = opts.exclude?.flatMap((s) => {
+    const t = s.replace(/^\.\//, "").replace(/\/+$/, "");
+    return t ? [t, `${t}/**`] : [];
+  });
   return {
     include: include.length ? include : undefined,
-    exclude: opts.exclude,
+    exclude,
     maxBytes: opts.maxBytes ?? 1_500_000,
     maxFiles: opts.maxFiles,
     gitignore: opts.gitignore === true,
