@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { join } from "node:path";
 import { applyVerdicts, parseVerdicts } from "../src/verify.js";
+import { applyRevalidations } from "../src/revalidate.js";
 import { check } from "../src/check.js";
 import { preserveAdjudication, type Dossier } from "../src/store.js";
 import type { Finding, Severity } from "../src/types.js";
@@ -105,5 +106,25 @@ describe("severity never exceeds the demonstrated impact", () => {
     expect(preserveAdjudication(finding("a", "high"), old).severity).toBe("medium");
     // The engine rating it lower still wins.
     expect(preserveAdjudication(finding("a", "low"), old).severity).toBe("low");
+  });
+});
+
+describe("replaying a verdicts file", () => {
+  const supported = [{ id: "a", verdict: "supported" as const, exploitPath: "anon · ?id · rows" }];
+  const confirmed = dossier(applyVerdicts(dossier([finding("a", "high")]), supported).findings);
+
+  it.each(["fixed", "false-positive", "uncertain"] as const)("does not undo a later revalidation (%s)", (verdict) => {
+    const revalidated = applyRevalidations(confirmed, [{ id: "a", verdict, fixedIn: "abc1234" }]).findings;
+    expect(revalidated[0]!.status).not.toBe("confirmed");
+    const res = applyVerdicts(dossier(revalidated), supported);
+    expect(res.findings[0]).toMatchObject({ status: revalidated[0]!.status, verdict: "supported" });
+    expect(res.confirmed).toBe(0);
+  });
+
+  it("still re-opens the case when the verdict itself changes", () => {
+    const fixed = applyRevalidations(confirmed, [{ id: "a", verdict: "fixed" }]).findings;
+    const res = applyVerdicts(dossier(fixed), [{ id: "a", verdict: "partial", note: "the fix misses /v2" }]);
+    expect(res.findings[0]!.status).toBe("needs-human");
+    expect(res.reVerdicted).toHaveLength(1);
   });
 });

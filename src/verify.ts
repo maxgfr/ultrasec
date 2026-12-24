@@ -1,7 +1,7 @@
 import type { Dossier } from "./store.js";
 import { BROCARDS, SEVERITIES, VERDICTS, type Brocard, type Finding, type NoiseClass, type Severity, type Status, type Verdict } from "./types.js";
 import { severityRank } from "./rank.js";
-import { byStr, engineProse, withStageNote } from "./util.js";
+import { byStr, engineProse, hasStageBlock, withStageNote } from "./util.js";
 import { redactSecrets } from "./redact.js";
 import { proposalOf, renderProposalSummary } from "./noise.js";
 import { parseIdVerdictRows, type ParseResult } from "./apply-parse.js";
@@ -350,7 +350,10 @@ export function applyVerdicts(dossier: Dossier, verdicts: VerdictInput[]): Apply
     // the marker; an unchanged verdict is left quiet so a re-apply of the same
     // file reports nothing.
     if (f.status !== "open" && f.verdict !== v.verdict) reVerdicted.push({ id: f.id, from: f.verdict, to: v.verdict, wasStatus: f.status });
-    const status = nextStatus(v.verdict, f.severity);
+    // The same verdict again says nothing new: a finding `revalidate` has moved
+    // since (fixed, no longer sure) stays where that later stage put it.
+    const replayed = f.status !== "open" && f.verdict === v.verdict && hasStageBlock(f.message, "Revalidation");
+    const status = replayed ? f.status : nextStatus(v.verdict, f.severity);
     if (v.verdict === "unsupported" && isHigh(f.severity)) keptForHuman.push({ id: f.id, verdict: v.verdict, severity: f.severity });
     if (status === "confirmed") confirmed++;
     else if (status === "dismissed") dismissed++;
