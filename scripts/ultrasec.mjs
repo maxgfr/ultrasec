@@ -52895,6 +52895,13 @@ function runClean(args2) {
     eprintln("ultrasec clean: --run needs a folder \u2014 nothing was removed.");
     return 2;
   }
+  const unread = ["dry-run", "docker", "keep-output", "all"].find(
+    (f) => [args2.flags[f]].flat().some((v) => typeof v === "string" && !/^(true|false)$/.test(v))
+  );
+  if (unread) {
+    eprintln(`ultrasec clean: --${unread} takes no value but true or false \u2014 nothing was removed.`);
+    return 2;
+  }
   const run2 = resolve39(flagStr(args2, "run") ?? ".ultrasec");
   const dry = flagBool(args2, "dry-run");
   const withDocker = flagBool(args2, "docker");

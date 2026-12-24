@@ -89,6 +89,14 @@ export function runClean(args: ParsedArgs): number {
     eprintln("ultrasec clean: --run needs a folder — nothing was removed.");
     return 2;
   }
+  // `--dry-run=1` is not a dry run to `flagBool`: refused, since what follows deletes.
+  const unread = ["dry-run", "docker", "keep-output", "all"].find((f) =>
+    [args.flags[f]].flat().some((v) => typeof v === "string" && !/^(true|false)$/.test(v)),
+  );
+  if (unread) {
+    eprintln(`ultrasec clean: --${unread} takes no value but true or false — nothing was removed.`);
+    return 2;
+  }
   const run = resolve(flagStr(args, "run") ?? ".ultrasec");
   const dry = flagBool(args, "dry-run");
   const withDocker = flagBool(args, "docker");

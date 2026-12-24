@@ -89,6 +89,13 @@ describe("clean — output removal", () => {
     for (const f of [...DELIVERABLES, ...INTERMEDIATES]) expect(has(run, f)).toBe(true);
   });
 
+  it("a switch with a value it does not know is refused: nothing is removed", () => {
+    const run = makeRun();
+    for (const flag of ["--dry-run=1", "--dry-run=yes", "--keep-output=1"]) expect(runClean(parseArgs(["clean", "--run", run, "--all", flag])), flag).toBe(2);
+    expect(runClean(parseArgs(["clean", "--run", run, "--all", "--dry-run=true"]))).toBe(0);
+    for (const f of [...DELIVERABLES, ...INTERMEDIATES]) expect(has(run, f)).toBe(true);
+  });
+
   it("--keep-output leaves the whole dossier untouched", () => {
     const run = makeRun();
     runClean(parseArgs(["clean", "--run", run, "--keep-output"]));
