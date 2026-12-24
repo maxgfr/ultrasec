@@ -36264,7 +36264,13 @@ function buildAttackSurface(scan2, coveredScopes = []) {
     reason: `${d.sinks} sink(s), ${d.sources} entry point(s) across ${d.files} file(s)`
   }));
   return {
-    totals: { files: scan2.files.length, sources: totalSources, sinks: totalSinks, truncated: !!scan2.truncated },
+    totals: {
+      files: scan2.files.length,
+      sources: totalSources,
+      sinks: totalSinks,
+      truncated: !!scan2.truncated,
+      ...scan2.oversized ? { oversized: scan2.oversized } : {}
+    },
     entryPoints,
     sinks,
     byLanguage: byLanguage2,
@@ -36280,6 +36286,7 @@ function renderMapMd(repo, s) {
   L.push(`- repo: \`${repo}\``);
   L.push(`- files: ${s.totals.files} \xB7 entry points: ${s.totals.sources} \xB7 sinks: ${s.totals.sinks}`);
   if (s.totals.truncated) L.push(`- \u26A0\uFE0F partial walk (\`--max-files\` hit) \u2014 some files were not mapped.`);
+  if (s.totals.oversized) L.push(`- \u26A0\uFE0F not mapped: ${oversizedNote(s.totals.oversized)}.`);
   L.push("");
   L.push(`> The cheap recon pass: WHERE untrusted input enters and WHAT dangerous sinks`);
   L.push(`> exist \u2014 no taint BFS, no tools, no network. Use it to pick \`--scope\` targets,`);

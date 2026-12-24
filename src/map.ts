@@ -6,6 +6,7 @@ import { localDefNames } from "./scan.js";
 import { langForFile } from "./lang.js";
 import { findSinks, findSources } from "./catalog.js";
 import { byStr } from "./util.js";
+import { oversizedNote } from "./store.js";
 import { SEVERITIES, type Severity } from "./types.js";
 
 // The cheap "threat-model" pass: enumerate the attack surface (where untrusted
@@ -117,7 +118,8 @@ export interface TargetSuggestion {
   reason: string;
 }
 export interface AttackSurface {
-  totals: { files: number; sources: number; sinks: number; truncated: boolean };
+  /** `oversized`: the source files left out for their size, when there are any. */
+  totals: { files: number; sources: number; sinks: number; truncated: boolean; oversized?: string[] };
   entryPoints: EntryGroup[];
   sinks: SinkSummary[];
   byLanguage: LangSummary[];
@@ -310,7 +312,13 @@ export function buildAttackSurface(scan: RepoScan, coveredScopes: string[] = [])
     }));
 
   return {
-    totals: { files: scan.files.length, sources: totalSources, sinks: totalSinks, truncated: !!scan.truncated },
+    totals: {
+      files: scan.files.length,
+      sources: totalSources,
+      sinks: totalSinks,
+      truncated: !!scan.truncated,
+      ...(scan.oversized ? { oversized: scan.oversized } : {}),
+    },
     entryPoints,
     sinks,
     byLanguage,
@@ -328,6 +336,7 @@ export function renderMapMd(repo: string, s: AttackSurface): string {
   L.push(`- repo: \`${repo}\``);
   L.push(`- files: ${s.totals.files} · entry points: ${s.totals.sources} · sinks: ${s.totals.sinks}`);
   if (s.totals.truncated) L.push(`- ⚠️ partial walk (\`--max-files\` hit) — some files were not mapped.`);
+  if (s.totals.oversized) L.push(`- ⚠️ not mapped: ${oversizedNote(s.totals.oversized)}.`);
   L.push("");
   L.push(`> The cheap recon pass: WHERE untrusted input enters and WHAT dangerous sinks`);
   L.push(`> exist — no taint BFS, no tools, no network. Use it to pick \`--scope\` targets,`);
