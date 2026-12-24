@@ -1,6 +1,10 @@
 import { describe, it, expect } from "vitest";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runScan } from "../src/commands/scan.js";
 import { scanRepo } from "../src/scan.js";
+import { parseArgs } from "../src/util.js";
 
 const FIXTURE = join(import.meta.dirname, "fixtures", "vuln-express");
 
@@ -27,5 +31,17 @@ describe("scanRepo scoping", () => {
     const scan = scanRepo(FIXTURE, { maxFiles: 1 });
     expect(scan.truncated).toBe(true);
     expect(scan.files.length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("a scope that matches nothing", () => {
+  it.each([
+    ["--scope", "scr"],
+    ["--include", "**/*.zig"],
+  ])("%s %s is an error, not a clean scan", async (flag, value) => {
+    const out = join(mkdtempSync(join(tmpdir(), "ultrasec-scope-")), "run");
+    const code = await runScan(parseArgs(["scan", "--repo", FIXTURE, "--out", out, "--offline", "--quiet", "--no-tools", flag, value]));
+    expect(code).toBe(2);
+    expect(existsSync(join(out, "findings.json"))).toBe(false);
   });
 });

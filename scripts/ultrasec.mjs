@@ -44644,6 +44644,12 @@ async function runScan2(args2) {
   const cache = resume ? loadScanCache(out2) : void 0;
   stage("walk", `walking ${repo}${cache ? " (resuming from cache)" : ""}\u2026`);
   const scan2 = cache ? scanRepoCached(repo, scanOpts, cache) : scanRepo2(repo, scanOpts);
+  if (!diffRef && (scope?.length || include2?.length) && scan2.walkedFiles === 0) {
+    eprintln(
+      `ultrasec: no file matches ${[...(scope ?? []).map((s) => `--scope '${s}'`), ...(include2 ?? []).map((s) => `--include '${s}'`)].join(", ")}. Aborting \u2014 a scan of nothing must not report a clean audit.`
+    );
+    return 2;
+  }
   const tree = snapshotTree(repo);
   const facts = createFileFacts(scan2);
   stage("graph", `${scan2.files.length} file(s) scanned \xB7 building the link-graph\u2026`);

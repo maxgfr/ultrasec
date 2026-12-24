@@ -231,6 +231,14 @@ export async function runScan(args: ParsedArgs): Promise<number> {
   const cache = resume ? loadScanCache(out) : undefined;
   stage("walk", `walking ${repo}${cache ? " (resuming from cache)" : ""}…`);
   const scan = cache ? scanRepoCached(repo, scanOpts, cache) : scanRepo(repo, scanOpts);
+  // Same rule as a --repo that does not exist: a mistyped folder must not read as
+  // a clean one.
+  if (!diffRef && (scope?.length || include?.length) && scan.walkedFiles === 0) {
+    eprintln(
+      `ultrasec: no file matches ${[...(scope ?? []).map((s) => `--scope '${s}'`), ...(include ?? []).map((s) => `--include '${s}'`)].join(", ")}. Aborting — a scan of nothing must not report a clean audit.`,
+    );
+    return 2;
+  }
   // ONE walk of the tree for every pass below that is not the engine's own scan:
   // the resolver's manifest discovery and the five always-on auditors. Each of
   // them used to walk (and re-read) the whole repo on its own — six walks per
