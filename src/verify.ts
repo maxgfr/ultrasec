@@ -403,6 +403,7 @@ export function parseVerdicts(raw: string): ParseResult<VerdictInput> {
     wrapperKeys: ["verdicts"],
     label: "verdicts",
     verdicts: VERDICTS,
+    text: ["note", "exploitPath"],
     build: (v, verdict) => ({
       id: v.id as string,
       verdict: verdict as Verdict,

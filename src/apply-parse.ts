@@ -140,6 +140,8 @@ export function parseIdVerdictRows<V extends string, T>(
     wrapperKeys: readonly string[];
     label: string;
     verdicts: readonly V[];
+    /** Fields the build reads as text: a row with anything else in one is refused. */
+    text?: readonly string[];
     /** Called only for rows that passed validation. */
     build: (row: Record<string, unknown>, verdict: V) => T;
   },
@@ -157,6 +159,7 @@ export function parseIdVerdictRows<V extends string, T>(
     const bad: string[] = [];
     if (typeof r.id !== "string") bad.push(badField("id", r.id, "a string"));
     if (!(opts.verdicts as readonly string[]).includes(r.verdict as string)) bad.push(notInVocabulary("verdict", r.verdict, opts.verdicts));
+    for (const field of opts.text ?? []) if (r[field] != null && typeof r[field] !== "string") bad.push(badField(field, r[field], "a string"));
     if (bad.length) {
       dropped.push({ index, reason: bad.join(", ") });
       continue;

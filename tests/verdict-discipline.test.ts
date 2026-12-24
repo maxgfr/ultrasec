@@ -146,3 +146,21 @@ describe("a verdict that changes", () => {
     expect(f).toEqual(refuted.findings[0]);
   });
 });
+
+describe("a verdict row with a field of the wrong type", () => {
+  it("is refused by name, and the other rows are kept", () => {
+    const parsed = parseVerdicts(
+      JSON.stringify([
+        { id: "a", verdict: "partial", note: "valid" },
+        { id: "b", verdict: "partial", note: 42 },
+        { id: "c", verdict: "supported", exploitPath: ["anon"] },
+        { id: "d", verdict: "refuted", note: null, exploitPath: null },
+      ]),
+    );
+    expect(parsed.rows.map((r) => r.id)).toEqual(["a", "d"]);
+    expect(parsed.dropped.map((d) => [d.index, d.reason])).toEqual([
+      [1, "note 42 — expected a string"],
+      [2, "exploitPath array(1) — expected a string"],
+    ]);
+  });
+});
