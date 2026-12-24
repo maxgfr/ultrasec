@@ -765,7 +765,8 @@ function dependencySection(ctx: Ctx): string[] {
     const main = [
       lead.cve ?? lead.aliases?.[0] ?? oneLine(lead.title, 60),
       r.kev ? "🚨 KEV" : "",
-      typeof r.maxEpss === "number" ? `EPSS ${(r.maxEpss * 100).toFixed(1)}%` : "",
+      typeof lead.epss === "number" ? `EPSS ${(lead.epss * 100).toFixed(1)}%` : "",
+      typeof r.maxEpss === "number" && r.maxEpss > (lead.epss ?? -1) ? `package max EPSS ${(r.maxEpss * 100).toFixed(1)}%` : "",
     ]
       .filter(Boolean)
       .join(" · ");

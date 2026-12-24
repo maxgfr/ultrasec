@@ -233,3 +233,22 @@ describe("markdown → html", () => {
     expect(html).toContain('<span class="add">+add</span>');
   });
 });
+
+describe("the main advisory of a package", () => {
+  const adv = (id: string, over: Partial<Finding>): Finding =>
+    f({ id, status: "confirmed", severity: "high", category: "dep", pkg: "p", version: "1.0.0", title: id, cve: id, ...over });
+  const cellOf = (findings: Finding[]): string =>
+    renderAuditReport(dossier(findings))
+      .split("\n")
+      .find((l) => l.includes("| `p` |"))!
+      .split("|")[6]!
+      .trim();
+
+  it("is shown with its own EPSS, and the package's when another one's is higher", () => {
+    const low = adv("CVE-2024-0001", { risk: 95, epss: 0.01 });
+    const high = adv("CVE-2024-0002", { risk: 80, epss: 0.8 });
+    expect(cellOf([low, high])).toBe("CVE-2024-0001 · EPSS 1.0% · package max EPSS 80.0%");
+    expect(cellOf([low])).toBe("CVE-2024-0001 · EPSS 1.0%");
+    expect(cellOf([adv("CVE-2024-0003", { risk: 99 }), high])).toBe("CVE-2024-0003 · package max EPSS 80.0%");
+  });
+});
