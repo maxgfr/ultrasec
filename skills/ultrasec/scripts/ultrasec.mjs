@@ -35333,18 +35333,12 @@ function isGitRepo(repo) {
 function changedFiles(repo, ref2) {
   if (!isGitRepo(repo)) return null;
   if (git(repo, ["rev-parse", "--verify", "--quiet", `${ref2}^{commit}`]) === null) return null;
-  const out2 = /* @__PURE__ */ new Set();
-  const diff = git(repo, ["diff", "--name-only", "--diff-filter=d", `${ref2}...HEAD`]);
-  if (diff === null) return null;
-  for (const line2 of diff.split(/\r?\n/)) if (line2.trim()) out2.add(line2.trim());
-  const worktree = git(repo, ["diff", "--name-only", "--diff-filter=d", ref2]);
-  if (worktree) {
-    for (const line2 of worktree.split(/\r?\n/)) if (line2.trim()) out2.add(line2.trim());
-  }
-  const untracked = git(repo, ["ls-files", "--others", "--exclude-standard"]);
-  if (untracked) {
-    for (const line2 of untracked.split(/\r?\n/)) if (line2.trim()) out2.add(line2.trim());
-  }
+  const names = ["diff", "-z", "--relative", "--name-only", "--diff-filter=d"];
+  const committed = git(repo, [...names, `${ref2}...HEAD`]);
+  const worktree = git(repo, [...names, ref2]);
+  const untracked = git(repo, ["ls-files", "-z", "--others", "--exclude-standard"]);
+  if (committed === null || worktree === null || untracked === null) return null;
+  const out2 = new Set((committed + worktree + untracked).split("\0").filter(Boolean));
   return [...out2].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
 }
 function parseBlamePorcelain(raw) {

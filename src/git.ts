@@ -38,18 +38,18 @@ export function changedFiles(repo: string, ref: string): string[] | null {
   // Validate the ref resolves before using it (clear error, no surprises).
   if (git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) === null) return null;
 
-  const out = new Set<string>();
-  const diff = git(repo, ["diff", "--name-only", "--diff-filter=d", `${ref}...HEAD`]);
-  if (diff === null) return null;
-  for (const line of diff.split(/\r?\n/)) if (line.trim()) out.add(line.trim());
-
+  // `--relative`: from `repo`, not from the root of the work tree. `-z`: names as
+  // they are, where the default quotes and escapes one that is not ASCII.
+  const names = ["diff", "-z", "--relative", "--name-only", "--diff-filter=d"];
+  const committed = git(repo, [...names, `${ref}...HEAD`]);
   // Also include working-tree changes vs the ref and untracked-but-present files,
   // so an in-progress audit sees what's actually on disk.
-  const worktree = git(repo, ["diff", "--name-only", "--diff-filter=d", ref]);
-  if (worktree) for (const line of worktree.split(/\r?\n/)) if (line.trim()) out.add(line.trim());
-  const untracked = git(repo, ["ls-files", "--others", "--exclude-standard"]);
-  if (untracked) for (const line of untracked.split(/\r?\n/)) if (line.trim()) out.add(line.trim());
+  const worktree = git(repo, [...names, ref]);
+  const untracked = git(repo, ["ls-files", "-z", "--others", "--exclude-standard"]);
+  // A list git could not give is not an empty one.
+  if (committed === null || worktree === null || untracked === null) return null;
 
+  const out = new Set((committed + worktree + untracked).split("\0").filter(Boolean));
   return [...out].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
