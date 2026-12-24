@@ -82,7 +82,7 @@ const URI_USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s:@/]*):([^\s@/]+)@/gi;
 // quote — a passphrase has spaces — an unquoted one, or one whose closing quote
 // was cut off, stops at whitespace or punctuation.
 const NAMED_VALUE =
-  /(["'`]?)\b([\w.-]*(?:secret|token|passwd|password|api[_-]?key|private[_-]?key|access[_-]?key|client[_-]?key)[\w.-]*)\1(\s*(?::|=(?![=>]))\s*)(?:(["'`])([^"'`\n]+)\4|(["'`]?)([^\s"'`,;)}\]]+))/gi;
+  /(["'`]?)\b([\w.-]*(?:secret|token|passwd|password|api[_-]?key|private[_-]?key|access[_-]?key|client[_-]?key)[\w.-]*)\1(\s*(?::|=(?![=>]))\s*)(?:(["'`])((?:(?!\4)[^\n])+)\4|(["'`]?)([^\s"'`,;)}\]]+))/gi;
 
 // Env-file / shell style `SERVICE_KEY=…`, `KEY=…`: a bare KEY word is too common
 // in code (`sortKey`, `keyboard`) to key on case-insensitively, but an

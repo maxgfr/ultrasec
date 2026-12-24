@@ -83,6 +83,12 @@ describe("redactSecrets — each credential shape", () => {
     expect(redactSecrets("password=abcd")).toBe("password=a…");
   });
 
+  it("masks a quoted value to its own closing quote, whatever other quote is in it", () => {
+    expect(redactSecrets(`password="Sup3r'Secret99"`)).toBe('password="Sup3…"');
+    expect(redactSecrets(`password='a"bcdefgh'`)).toBe("password='a\"b…'");
+    expect(redactSecrets('{"client_secret": "ab`cd\'ef9", "id": 4}')).toBe('{"client_secret": "ab`…", "id": 4}');
+  });
+
   it("masks the password in URI userinfo, keeping user and host", () => {
     expect(redactSecrets("DATABASE_URL is postgres://app:Pa55w0rd@db.internal:5432/app")).toBe("DATABASE_URL is postgres://app:…@db.internal:5432/app");
     expect(redactSecrets("redis://:s3cret@cache:6379")).toBe("redis://:…@cache:6379");
