@@ -205,6 +205,13 @@ describe("correlate — taint corroboration (Phase 6 relaxation)", () => {
     expect(t.severity).toBe(before.severity); // a higher-sev tool finding does NOT raise the taint severity
   });
 
+  it.each(["confirmed", "dismissed", "needs-human"] as const)("never consumes a finding somebody has ruled on (%s)", (status) => {
+    const ruled: Finding = { ...sast("investigate", "CWE-89", "src/db.js", 6, "high"), status, verdict: "partial" };
+    const out = correlate([taintFinding("t1"), ruled]);
+    expect(out.find((f) => f.id === ruled.id)).toMatchObject({ status, verdict: "partial" });
+    expect(correlate(out)).toEqual(out);
+  });
+
   it("carries a consumed finding's priorAnalysis onto the taint finding (signal preserved)", () => {
     const taint = taintFinding("t1");
     const ds = sast("deepsec", "CWE-89", "src/db.js", 6, "high");

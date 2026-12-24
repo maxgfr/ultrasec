@@ -143,7 +143,8 @@ function taintNodes(f: Finding): Set<string> {
  * Collapse corroborating tool findings; then CORROBORATE taint candidates with
  * any standalone tool finding whose exact sink `file:line` lands on a node of the
  * taint path (source/hop/sink). Such a standalone is folded into the taint
- * finding (`sources ∪= tool`, confidence bumped) and CONSUMED — but the taint
+ * finding (`sources ∪= tool`, confidence bumped) and CONSUMED, unless somebody
+ * already ruled on it — but the taint
  * finding's `path`/`source`/`sink`/`title`/`severity` are NEVER touched (object-
  * copy, exact-line match only, no fuzzy windows). Stable, idempotent (re-running
  * on an already-correlated set is a no-op), order deterministic (id-sorted).
@@ -196,7 +197,9 @@ export function correlate(findings: Finding[]): Finding[] {
   const survivors: Finding[] = [];
   for (const f of corr) {
     const where = f.sink ? `${f.sink.file}:${f.sink.line}` : null;
-    const hits = where ? nodesByLoc.get(where) : undefined;
+    // A verdict lives on its own finding: folded into an open candidate, it is lost.
+    const ruled = !!f.status && f.status !== "open";
+    const hits = where && !ruled ? nodesByLoc.get(where) : undefined;
     let corroborated = false;
     if (hits && hits.length) {
       for (const idx of hits) {
