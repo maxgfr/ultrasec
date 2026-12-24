@@ -45128,19 +45128,24 @@ function importDeepsec(raw) {
     return [];
   }
   if (!Array.isArray(parsed2)) return [];
-  const out2 = [];
-  for (const entry2 of parsed2) {
-    if (!entry2 || typeof entry2 !== "object") continue;
-    const md = entry2.metadata;
-    if (!md || typeof md !== "object" || !md.filePath) continue;
+  const rows = parsed2.flatMap((entry2) => {
+    const md = entry2 && typeof entry2 === "object" ? entry2.metadata : void 0;
+    if (!md || typeof md !== "object" || !md.filePath) return [];
     const slug2 = String(md.vulnSlug ?? "finding");
     const line2 = Array.isArray(md.lineNumbers) && md.lineNumbers.length && typeof md.lineNumbers[0] === "number" ? md.lineNumbers[0] : void 0;
+    const cwe = firstCwe([entry2.description ?? "", ...entry2.labels ?? []].join(" "));
+    return [{ entry: entry2, md, slug: slug2, line: line2, cwe, at: `${slug2}:${md.filePath}:${line2 ?? ""}`, what: `${entry2.title || slug2}:${cwe ?? ""}` }];
+  });
+  const said = /* @__PURE__ */ new Map();
+  for (const r of rows) said.set(r.at, (said.get(r.at) ?? /* @__PURE__ */ new Set()).add(r.what));
+  const out2 = [];
+  for (const { entry: entry2, md, slug: slug2, line: line2, cwe, at: at2, what } of rows) {
     const reval = md.revalidation;
     const f = makeToolFinding({
       tool: "deepsec",
       category: slugToCategory(slug2),
       // ident carries file:line so the content-hash id is stable across re-imports.
-      ident: `${slug2}:${md.filePath}:${line2 ?? ""}`,
+      ident: (said.get(at2)?.size ?? 0) > 1 ? `${at2}:${what}` : at2,
       title: entry2.title || slug2,
       severity: normalizeSeverity(md.severity ?? entry2.severity),
       // Keep the message clean — deepsec's reasoning is a SIGNAL on priorAnalysis,
@@ -45148,7 +45153,7 @@ function importDeepsec(raw) {
       message: entry2.title || slug2,
       file: md.filePath,
       line: line2,
-      cwe: firstCwe([entry2.description ?? "", ...entry2.labels ?? []].join(" ")),
+      cwe,
       confidence: mapConfidence(md.confidence),
       references: md.githubUrl ? [md.githubUrl] : void 0
     });

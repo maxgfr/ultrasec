@@ -99,6 +99,17 @@ describe("importDeepsec", () => {
     expect(importDeepsec(sample).map((x) => x.id)).toEqual(f.map((x) => x.id));
   });
 
+  it("two findings of one slug on one line have an id each, the others keep theirs", () => {
+    const entry = (title: string, line: number) => ({ title, metadata: { filePath: "a.ts", lineNumbers: [line], vulnSlug: "injection" } });
+    const [alone] = importDeepsec(JSON.stringify([entry("Third", 9)]));
+    const list = [entry("First", 3), entry("Second", 3), entry("Third", 9), entry("Third", 9)];
+    const ids = importDeepsec(JSON.stringify(list)).map((x) => x.id);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids[2]).toBe(alone?.id);
+    expect(ids[3]).toBe(alone?.id);
+    expect(importDeepsec(JSON.stringify([...list].reverse())).map((x) => x.id)).toEqual([...ids].reverse());
+  });
+
   it("tolerates empty / malformed input without throwing", () => {
     expect(importDeepsec("")).toEqual([]);
     expect(importDeepsec("not json")).toEqual([]);

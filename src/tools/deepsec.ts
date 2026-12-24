@@ -69,21 +69,28 @@ export function importDeepsec(raw: string): Finding[] {
   }
   if (!Array.isArray(parsed)) return [];
 
-  const out: Finding[] = [];
-  for (const entry of parsed as ExportedFinding[]) {
-    if (!entry || typeof entry !== "object") continue;
-    const md = entry.metadata;
-    if (!md || typeof md !== "object" || !md.filePath) continue; // need a location to ground
-
+  const rows = (parsed as ExportedFinding[]).flatMap((entry) => {
+    const md = entry && typeof entry === "object" ? entry.metadata : undefined;
+    if (!md || typeof md !== "object" || !md.filePath) return []; // need a location to ground
     const slug = String(md.vulnSlug ?? "finding");
     const line = Array.isArray(md.lineNumbers) && md.lineNumbers.length && typeof md.lineNumbers[0] === "number" ? md.lineNumbers[0] : undefined;
+    const cwe = firstCwe([entry.description ?? "", ...(entry.labels ?? [])].join(" "));
+    return [{ entry, md, slug, line, cwe, at: `${slug}:${md.filePath}:${line ?? ""}`, what: `${entry.title || slug}:${cwe ?? ""}` }];
+  });
+  // A line can hold two findings of one slug. What they say enters their ids only
+  // then: every other id, and the decision recorded under it, stays as it was.
+  const said = new Map<string, Set<string>>();
+  for (const r of rows) said.set(r.at, (said.get(r.at) ?? new Set()).add(r.what));
+
+  const out: Finding[] = [];
+  for (const { entry, md, slug, line, cwe, at, what } of rows) {
     const reval = md.revalidation;
 
     const f = makeToolFinding({
       tool: "deepsec",
       category: slugToCategory(slug),
       // ident carries file:line so the content-hash id is stable across re-imports.
-      ident: `${slug}:${md.filePath}:${line ?? ""}`,
+      ident: (said.get(at)?.size ?? 0) > 1 ? `${at}:${what}` : at,
       title: entry.title || slug,
       severity: normalizeSeverity(md.severity ?? entry.severity),
       // Keep the message clean — deepsec's reasoning is a SIGNAL on priorAnalysis,
@@ -91,7 +98,7 @@ export function importDeepsec(raw: string): Finding[] {
       message: entry.title || slug,
       file: md.filePath,
       line,
-      cwe: firstCwe([entry.description ?? "", ...(entry.labels ?? [])].join(" ")),
+      cwe,
       confidence: mapConfidence(md.confidence),
       references: md.githubUrl ? [md.githubUrl] : undefined,
     });
