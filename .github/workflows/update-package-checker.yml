@@ -99,7 +99,9 @@ jobs:
 
       - name: Re-pin package-checker.sh at the new tag
         if: steps.decide.outputs.proceed == 'true'
-        run: node scripts/sync-package-checker.mjs --ref "${{ steps.decide.outputs.latest }}"
+        env:
+          LATEST: ${{ steps.decide.outputs.latest }}
+        run: node scripts/sync-package-checker.mjs --ref "$LATEST"
 
       - name: Rebuild both bundles (must ship with the re-pin or check:build fails it)
         if: steps.decide.outputs.proceed == 'true'
@@ -170,7 +172,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          RUN="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          RUN="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           gh label create package-checker-pin --color B60205 --description "This automated pin needs a human" --force >/dev/null 2>&1 || true
           NUM=$(gh issue list --state open --label package-checker-pin --limit 1 --json number --jq '.[0].number // empty')
           # Built with printf rather than a multi-line literal: this file's own
@@ -182,7 +184,7 @@ jobs:
           if [ -n "$NUM" ]; then
             gh issue comment "$NUM" --body "$BODY"
           else
-            gh issue create --title "${{ github.workflow }} is failing" --label package-checker-pin --body "$BODY"
+            gh issue create --title "${GITHUB_WORKFLOW} is failing" --label package-checker-pin --body "$BODY"
           fi
 
       - name: Close the tracking issue once a run is green
@@ -192,4 +194,4 @@ jobs:
           set -euo pipefail
           NUM=$(gh issue list --state open --label package-checker-pin --limit 1 --json number --jq '.[0].number // empty')
           if [ -z "$NUM" ]; then exit 0; fi
-          gh issue close "$NUM" --comment "Green again: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh issue close "$NUM" --comment "Green again: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
