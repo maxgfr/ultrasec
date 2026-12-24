@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runImport } from "../src/commands/import.js";
+import { runRender } from "../src/commands/render.js";
 import { parseArgs } from "../src/util.js";
 
 const sample = JSON.stringify([
@@ -52,6 +53,24 @@ describe("runImport (deepsec → dossier)", () => {
     writeFileSync(join(run, "graph.json"), '{"files":[],"edges":[],"symbolDefs":{}}');
     expect(await again()).toBe(0);
     expect(existsSync(join(run, "graph.json"))).toBe(false);
+  });
+
+  it("keeps what the run recorded of its scanners", async () => {
+    const file = join(dir, "deepsec.json");
+    writeFileSync(file, sample);
+    const run = join(dir, ".ultrasec");
+    const again = () => runImport(parseArgs(["import", file, "--run", run, "--offline"]));
+    await again();
+    const at = join(run, "manifest.json");
+    const recorded = {
+      scannerPolicy: { required: ["gitleaks"], complete: false, incomplete: ["gitleaks"] },
+      toolStatus: [{ name: "gitleaks", status: "failed" }],
+      extraction: { tier: "none", ast: false },
+    };
+    writeFileSync(at, JSON.stringify({ ...JSON.parse(readFileSync(at, "utf8")), ...recorded }));
+    await again();
+    expect(JSON.parse(readFileSync(at, "utf8"))).toMatchObject(recorded);
+    expect(runRender(parseArgs(["render", "--run", run, "--strict"]))).toBe(1);
   });
 
   it("returns non-zero when the file has no parseable findings", async () => {

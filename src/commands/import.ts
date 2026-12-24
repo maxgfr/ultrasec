@@ -93,6 +93,8 @@ export async function runImport(args: ParsedArgs): Promise<number> {
   const graph = prev?.graph ?? buildGraph({ repo, files: [] });
   const toolsRun = [...new Set([...(prev?.manifest.toolsRun ?? []), "deepsec"])].sort();
   const manifest: Manifest = {
+    // What the scan recorded stays true: its scanners, what they missed, its passes, its scopes.
+    ...prev?.manifest,
     version: VERSION,
     schemaVersion: SCHEMA_VERSION,
     repo,
@@ -100,8 +102,6 @@ export async function runImport(args: ParsedArgs): Promise<number> {
     languages: prev?.manifest.languages ?? [],
     toolsRun,
     counts: { findings: findings.length, bySeverity: countBySeverity(findings) },
-    ...(prev?.manifest.truncation ? { truncation: prev.manifest.truncation } : {}),
-    ...(prev?.manifest.scopes && prev.manifest.scopes.length ? { scopes: prev.manifest.scopes } : {}),
   };
 
   writeDossier(run, { manifest, findings, graph });

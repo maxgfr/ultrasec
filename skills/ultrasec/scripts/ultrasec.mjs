@@ -45220,15 +45220,15 @@ async function runImport(args2) {
   const graph = prev?.graph ?? buildGraph2({ repo, files: [] });
   const toolsRun = [.../* @__PURE__ */ new Set([...prev?.manifest.toolsRun ?? [], "deepsec"])].sort();
   const manifest = {
+    // What the scan recorded stays true: its scanners, what they missed, its passes, its scopes.
+    ...prev?.manifest,
     version: VERSION,
     schemaVersion: SCHEMA_VERSION2,
     repo,
     generatedNote: prev?.manifest.generatedNote ?? "Imported deepsec findings, correlated + risk-ranked by ultrasec. Adjudicate each before trusting it.",
     languages: prev?.manifest.languages ?? [],
     toolsRun,
-    counts: { findings: findings.length, bySeverity: countBySeverity(findings) },
-    ...prev?.manifest.truncation ? { truncation: prev.manifest.truncation } : {},
-    ...prev?.manifest.scopes && prev.manifest.scopes.length ? { scopes: prev.manifest.scopes } : {}
+    counts: { findings: findings.length, bySeverity: countBySeverity(findings) }
   };
   writeDossier(run2, { manifest, findings, graph });
   const added = findings.length - prevFindings.length;
