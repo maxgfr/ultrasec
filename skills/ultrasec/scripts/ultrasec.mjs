@@ -35219,7 +35219,7 @@ function encryptedShapeOf(rel2, content) {
   }
   return void 0;
 }
-var CREDENTIAL_URI = /\b([a-z][a-z0-9+.-]{1,20}):\/\/([^\s:@/'"`]{1,64}):([^\s@/'"`]{1,256})@/gi;
+var CREDENTIAL_URI = /\b([a-z][a-z0-9+.-]{1,20}):\/\/([^\s:@/'"`]{0,64}):([^\s@/'"`]{1,256})@/gi;
 var TEMPLATE_ONLY = /^(?:\$\([^)]*\)|\$\{[^}]*\}|\$[A-Za-z_]\w*|\{\{[^}]*\}\}|<[^>]*>|%\([^)]*\)[sd]|%[sdv]|\{[^}]*\}|:[A-Za-z_]\w*|#\{[^}]*\})$/;
 var PLACEHOLDER = /^(?:x{3,}|\*{3,}|\.{3,}|-+|_+|pass(?:word)?|passwd|secret|changeme|change_me|your[_-]?\w*|my[_-]?\w*|todo|none|null|empty|dummy|example|sample|test|s3cr3t|hunter2|redacted|\[[^\]]*\])$/i;
 var TEXT_EXTS = /* @__PURE__ */ new Set([

@@ -82,7 +82,7 @@ export function encryptedShapeOf(rel: string, content: string): EncryptedShape |
 
 // `scheme://user:secret@host`. Deliberately scheme-agnostic — postgres, mysql,
 // mongodb+srv, redis, amqp, ssh, ftp, https, jdbc:… all leak the same way.
-const CREDENTIAL_URI = /\b([a-z][a-z0-9+.-]{1,20}):\/\/([^\s:@/'"`]{1,64}):([^\s@/'"`]{1,256})@/gi;
+const CREDENTIAL_URI = /\b([a-z][a-z0-9+.-]{1,20}):\/\/([^\s:@/'"`]{0,64}):([^\s@/'"`]{1,256})@/gi;
 
 /**
  * Shapes that mean "no secret here": a fully templated component, or a

@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { auditSecrets, encryptedShapeOf, isLiteralSecret } from "../src/secrets.js";
 import type { Finding } from "../src/types.js";
@@ -102,5 +104,19 @@ describe("encrypted-at-rest shapes are recognised by name and by content marker"
 
   it("leaves an ordinary file alone", () => {
     expect(encryptedShapeOf("values.yaml", "password: hunter2\n")).toBeUndefined();
+  });
+});
+
+describe("auditSecrets — what it must not miss", () => {
+  const auditOf = (files: Record<string, string>): string[] => {
+    const repo = mkdtempSync(join(tmpdir(), "ultrasec-secrets-"));
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
+    const found = auditSecrets(repo).map((f) => `${f.sink?.file}:${f.sink?.line}`);
+    rmSync(repo, { recursive: true, force: true });
+    return found;
+  };
+
+  it("a URI with a password and no user name", () => {
+    expect(auditOf({ "app.yaml": "cache: redis://:Kf93hDk2pQ@cache.internal:6379/0\n" })).toEqual(["app.yaml:1"]);
   });
 });
