@@ -32398,7 +32398,16 @@ function adapt(repo, engine) {
     if (fs2 && rel2) files.push({ ...fs2, rel: rel2 });
   }
   files.sort((a, b) => byStr(a.rel, b.rel));
-  return { repo, files, truncated: engine.capped, walkedFiles: engine.files.length, engine, notebooks: notebooks.stats };
+  const oversized = (engine.oversized ?? []).map((f) => f.rel).filter((rel2) => langForFile(rel2) || rel2.toLowerCase().endsWith(".ipynb"));
+  return {
+    repo,
+    files,
+    truncated: engine.capped,
+    ...oversized.length ? { oversized: oversized.sort(byStr) } : {},
+    walkedFiles: engine.files.length,
+    engine,
+    notebooks: notebooks.stats
+  };
 }
 function scanRepo2(repo, opts = {}) {
   return adapt(repo, scanRepo(repo, toEngineOptions(repo, opts)));
@@ -35848,7 +35857,8 @@ function mergeDossier(prev, next) {
   const truncation = nextScoped ? pt || nt ? {
     candidates: Math.max(pt?.candidates ?? 0, nt?.candidates ?? 0),
     total: Math.max(pt?.total ?? 0, nt?.total ?? 0),
-    ...pt?.files || nt?.files ? { files: true } : {}
+    ...pt?.files || nt?.files ? { files: true } : {},
+    ...pt?.oversized || nt?.oversized ? { oversized: [.../* @__PURE__ */ new Set([...pt?.oversized ?? [], ...nt?.oversized ?? []])].sort(byStr) } : {}
   } : void 0 : nt;
   const statusByName = /* @__PURE__ */ new Map();
   for (const s of prev.manifest.toolStatus ?? []) statusByName.set(s.name, s);
@@ -35901,6 +35911,10 @@ function severityBadge(s) {
 function locationsLine(locations) {
   return locations.map((e) => `${e.version ? `v${e.version} ` : ""}\`${e.file}${e.line !== void 0 ? `:${e.line}` : ""}\``).join(" \xB7 ");
 }
+function oversizedNote(files) {
+  const more = files.length > 5 ? ` and ${files.length - 5} more` : "";
+  return `${files.length} source file(s) above 1.5 MB: ${files.slice(0, 5).map((f) => `\`${f}\``).join(", ")}${more}`;
+}
 function toolStatusLines(status) {
   return status.map((s) => {
     const count2 = typeof s.findings === "number" && (s.status === "ran" || s.status === "empty") ? ` (${s.findings})` : "";
@@ -35951,6 +35965,10 @@ function renderDossierMd(d, opts = {}) {
   }
   if (m.truncation?.files) {
     L.push(`> \u26A0\uFE0F **Partial walk:** the file walk hit \`--max-files\` \u2014 some files were **not scanned**. Raise \`--max-files\` or narrow \`--scope\`.`);
+    L.push("");
+  }
+  if (m.truncation?.oversized) {
+    L.push(`> \u26A0\uFE0F **Not scanned:** ${oversizedNote(m.truncation.oversized)}.`);
     L.push("");
   }
   if (m.scopes && m.scopes.length) {
@@ -44782,7 +44800,12 @@ async function runScan2(args2) {
   const languages = [...new Set(scan2.files.map((f) => f.lang))].sort();
   const truncatedCount = taint.truncated + sinkCand.truncated + hygieneCand.truncated;
   const totalCandidates = taint.total + sinkCand.total + hygieneCand.total;
-  const truncation = truncatedCount > 0 || scan2.truncated ? { candidates: truncatedCount, total: totalCandidates, ...scan2.truncated ? { files: true } : {} } : void 0;
+  const truncation = truncatedCount > 0 || scan2.truncated || scan2.oversized ? {
+    candidates: truncatedCount,
+    total: totalCandidates,
+    ...scan2.truncated ? { files: true } : {},
+    ...scan2.oversized ? { oversized: scan2.oversized } : {}
+  } : void 0;
   const recordedScopes = [...scope ?? [], ...diffRef ? [`diff:${diffRef}`] : []].sort(byStr);
   const perToolStatus = tool.results.length ? toolStatus(tool.results) : void 0;
   const incomplete = required.filter(
@@ -44936,6 +44959,7 @@ async function runScan2(args2) {
   if (truncation?.files) {
     println(`  \u26A0\uFE0F  file walk hit --max-files (${maxFiles}) \u2014 some files were NOT scanned. Raise --max-files or narrow --scope.`);
   }
+  if (truncation?.oversized) println(`  \u26A0\uFE0F  NOT scanned: ${oversizedNote(truncation.oversized)}.`);
   if (!fm.counts.findings) {
     println(`  no taint candidates \u2014 still review the DOSSIER and run external tools (\`ultrasec tools\`).`);
   } else {
@@ -52053,6 +52077,7 @@ function coverageSection(d) {
   if (m.extraction && !m.extraction.ast) limits.push(`regex extraction tier (tree-sitter unavailable) \u2014 fewer cross-file flows`);
   if (m.truncation?.candidates) limits.push(`${m.truncation.candidates} of ${m.truncation.total} taint candidates not enumerated (cap)`);
   if (m.truncation?.files) limits.push(`file walk hit --max-files \u2014 some files were not scanned`);
+  if (m.truncation?.oversized) limits.push(`not scanned: ${oversizedNote(m.truncation.oversized)}`);
   if (m.scopes?.length) limits.push(`scoped run \u2014 only ${m.scopes.map((s) => `\`${s}\``).join(", ")} analysed`);
   const failed2 = (m.toolStatus ?? []).filter((s) => s.status === "failed");
   const skipped = (m.toolStatus ?? []).filter((s) => s.status === "skipped");

@@ -647,6 +647,8 @@ export interface Manifest {
     total: number;
     /** True when the file walk hit `--max-files` (some files were not scanned). */
     files?: boolean;
+    /** Source files not scanned because they are over the size cap (1.5 MB). */
+    oversized?: string[];
     /** Command-specific replacement for the default "Coverage capped" advice
      *  sentence (which names scan-only flags: `--max-candidates`/`--scope`).
      *  Set by commands — e.g. `logs`, whose family caps aren't reachable via

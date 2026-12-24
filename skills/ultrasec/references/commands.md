@@ -33,7 +33,8 @@ a folder holding files of that kind that are not a run's (exit 2): give it its o
   checks. **Less noise:** `--no-env-sources`, `--strict-scope`, `--gitignore`. Test files are not
   entry points without `--include-tests`.
 - **Skipped always:** `.git`, `node_modules`, `vendor`, `dist`, `build`, `target`, `.next`, `.venv` and
-  similar (`--include-vendored` brings them back), files above 1.5 MB. Results that external scanners
+  similar (`--include-vendored` brings them back), files above 1.5 MB (the source files among
+  them are named in the output and the report). Results that external scanners
   report there are pruned and counted.
 - **Budgets** (`--budget`): `quick` depth 3, 200 candidates; `standard` 6, 1000; `thorough` 8, 5000. A
   scanner is killed after 300 s; four run at once (`--tool-concurrency`).

@@ -214,6 +214,7 @@ export function mergeDossier(prev: Dossier, next: Dossier): Dossier {
           candidates: Math.max(pt?.candidates ?? 0, nt?.candidates ?? 0),
           total: Math.max(pt?.total ?? 0, nt?.total ?? 0),
           ...(pt?.files || nt?.files ? { files: true as const } : {}),
+          ...(pt?.oversized || nt?.oversized ? { oversized: [...new Set([...(pt?.oversized ?? []), ...(nt?.oversized ?? [])])].sort(byStr) } : {}),
         }
       : undefined
     : nt;
@@ -285,6 +286,15 @@ function severityBadge(s: Severity): string {
  *  per-instance evidence of a cross-version-merged dep advisory. */
 export function locationsLine(locations: NonNullable<Finding["locations"]>): string {
   return locations.map((e) => `${e.version ? `v${e.version} ` : ""}\`${e.file}${e.line !== undefined ? `:${e.line}` : ""}\``).join(" · ");
+}
+
+/** The source files a scan left out for their size, five of them by name. */
+export function oversizedNote(files: readonly string[]): string {
+  const more = files.length > 5 ? ` and ${files.length - 5} more` : "";
+  return `${files.length} source file(s) above 1.5 MB: ${files
+    .slice(0, 5)
+    .map((f) => `\`${f}\``)
+    .join(", ")}${more}`;
 }
 
 /** "trivy: ran (3) · osv-scanner: skipped — no target files" — per-tool outcomes. */
@@ -362,6 +372,10 @@ export function renderDossierMd(d: Dossier, opts: { full?: boolean } = {}): stri
   }
   if (m.truncation?.files) {
     L.push(`> ⚠️ **Partial walk:** the file walk hit \`--max-files\` — some files were **not scanned**. Raise \`--max-files\` or narrow \`--scope\`.`);
+    L.push("");
+  }
+  if (m.truncation?.oversized) {
+    L.push(`> ⚠️ **Not scanned:** ${oversizedNote(m.truncation.oversized)}.`);
     L.push("");
   }
   if (m.scopes && m.scopes.length) {

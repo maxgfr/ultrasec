@@ -29,7 +29,7 @@ import { correlate } from "../tools/correlate.js";
 import { enrichFindings } from "../tools/scoring.js";
 import { generateSbom } from "../tools/sbom.js";
 import { ADAPTERS } from "../tools/index.js";
-import { writeDossier, loadDossier, mergeDossier, countBySeverity, type Dossier } from "../store.js";
+import { writeDossier, loadDossier, mergeDossier, countBySeverity, oversizedNote, type Dossier } from "../store.js";
 import { VERSION, SCHEMA_VERSION, type Finding, type Manifest } from "../types.js";
 import { loadContextDoc } from "../context.js";
 import { classifyDependencyReachability } from "../reachability.js";
@@ -490,8 +490,13 @@ export async function runScan(args: ParsedArgs): Promise<number> {
   const truncatedCount = taint.truncated + sinkCand.truncated + hygieneCand.truncated;
   const totalCandidates = taint.total + sinkCand.total + hygieneCand.total;
   const truncation =
-    truncatedCount > 0 || scan.truncated
-      ? { candidates: truncatedCount, total: totalCandidates, ...(scan.truncated ? { files: true as const } : {}) }
+    truncatedCount > 0 || scan.truncated || scan.oversized
+      ? {
+          candidates: truncatedCount,
+          total: totalCandidates,
+          ...(scan.truncated ? { files: true as const } : {}),
+          ...(scan.oversized ? { oversized: scan.oversized } : {}),
+        }
       : undefined;
   const recordedScopes = [...(scope ?? []), ...(diffRef ? [`diff:${diffRef}`] : [])].sort(byStr);
   const perToolStatus = tool.results.length ? toolStatus(tool.results) : undefined;
@@ -675,6 +680,7 @@ export async function runScan(args: ParsedArgs): Promise<number> {
   if (truncation?.files) {
     println(`  ⚠️  file walk hit --max-files (${maxFiles}) — some files were NOT scanned. Raise --max-files or narrow --scope.`);
   }
+  if (truncation?.oversized) println(`  ⚠️  NOT scanned: ${oversizedNote(truncation.oversized)}.`);
   if (!fm.counts.findings) {
     println(`  no taint candidates — still review the DOSSIER and run external tools (\`ultrasec tools\`).`);
   } else {

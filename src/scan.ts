@@ -33,6 +33,8 @@ export interface RepoScan {
   files: FileScan[];
   /** True when the walk hit `--max-files`; some files were not scanned. */
   truncated?: boolean;
+  /** Source files left out because they are over the size cap. */
+  oversized?: string[];
   /** Number of files the walk enumerated (pre language-filter). */
   walkedFiles?: number;
   /** The raw engine scan (richer symbols/refs/calls + doc text). NOT serialized —
@@ -213,7 +215,16 @@ function adapt(repo: string, engine: EngineRepoScan): RepoScan {
   // same intent, but produced by a different walk with its own filter surface (see
   // the ignore-dir/byte-cap notes on toEngineOptions above). No reader exists today;
   // flagged so a future one doesn't assume byte-identical semantics with pre-adoption.
-  return { repo, files, truncated: engine.capped, walkedFiles: engine.files.length, engine, notebooks: notebooks.stats };
+  const oversized = (engine.oversized ?? []).map((f) => f.rel).filter((rel) => langForFile(rel) || rel.toLowerCase().endsWith(".ipynb"));
+  return {
+    repo,
+    files,
+    truncated: engine.capped,
+    ...(oversized.length ? { oversized: oversized.sort(byStr) } : {}),
+    walkedFiles: engine.files.length,
+    engine,
+    notebooks: notebooks.stats,
+  };
 }
 
 /** Walk the repo and extract symbols/imports/calls from every recognized file. */

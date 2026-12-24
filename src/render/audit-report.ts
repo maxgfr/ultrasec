@@ -1,4 +1,4 @@
-import { locationsLine, type Dossier } from "../store.js";
+import { locationsLine, oversizedNote, type Dossier } from "../store.js";
 import { BROCARD_SUMMARY, SEVERITIES, type Finding, type Narrative, type Remediation, type Severity } from "../types.js";
 import { compareWithinStatus, rankScore } from "../rank.js";
 import { groupFamilies, pathRoot } from "../family.js";
@@ -814,6 +814,7 @@ function coverageSection(d: Dossier): string[] {
   if (m.extraction && !m.extraction.ast) limits.push(`regex extraction tier (tree-sitter unavailable) — fewer cross-file flows`);
   if (m.truncation?.candidates) limits.push(`${m.truncation.candidates} of ${m.truncation.total} taint candidates not enumerated (cap)`);
   if (m.truncation?.files) limits.push(`file walk hit --max-files — some files were not scanned`);
+  if (m.truncation?.oversized) limits.push(`not scanned: ${oversizedNote(m.truncation.oversized)}`);
   if (m.scopes?.length) limits.push(`scoped run — only ${m.scopes.map((s) => `\`${s}\``).join(", ")} analysed`);
   const failed = (m.toolStatus ?? []).filter((s) => s.status === "failed");
   const skipped = (m.toolStatus ?? []).filter((s) => s.status === "skipped");
