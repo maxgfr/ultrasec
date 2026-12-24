@@ -101,7 +101,10 @@ function keyOf(f: Finding): string {
  * reader at an upgrade that does not fix their advisory:
  *   - `"1.10.0" > "1.9.0"` is false as a string and true as a version;
  *   - `"1.0"` and `"1.0.0"` are the same release, so a missing segment is 0;
- *   - `"1.0.0-rc1"` precedes `"1.0.0"`, so a pre-release ranks BELOW its final.
+ *   - `"1.0.0-rc1"` precedes `"1.0.0"`, so a pre-release ranks BELOW its final,
+ *     and `rc.10` follows `rc.2`: the numbers in a pre-release are numbers too.
+ *
+ * A leading `v` (Go) and build metadata (`+incompatible`) order nothing.
  *
  * Not a full semver implementation and it does not need to be: the inputs are
  * the fixed versions scanners emit, and the only question asked of them is
@@ -109,7 +112,8 @@ function keyOf(f: Finding): string {
  */
 export function compareVersions(a: string, b: string): number {
   const split = (v: string): { core: number[]; pre: string } => {
-    const at = v.search(/[-+]/);
+    v = v.replace(/^v(?=\d)/i, "").replace(/\+.*$/, "");
+    const at = v.indexOf("-");
     const core = (at === -1 ? v : v.slice(0, at)).split(".").map((x) => Number.parseInt(x, 10));
     return { core, pre: at === -1 ? "" : v.slice(at + 1) };
   };
@@ -130,7 +134,18 @@ export function compareVersions(a: string, b: string): number {
   // A release outranks its own pre-releases; two pre-releases order by name.
   if (!va.pre) return 1;
   if (!vb.pre) return -1;
-  return byStr(va.pre, vb.pre);
+  return comparePre(va.pre, vb.pre);
+}
+
+/** `rc.2` < `rc.10`: digit runs by value, everything else as text, the shorter first. */
+function comparePre(a: string, b: string): number {
+  const pa = a.match(/\d+|\D+/g) ?? [];
+  const pb = b.match(/\d+|\D+/g) ?? [];
+  for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+    const c = /^\d/.test(pa[i]!) && /^\d/.test(pb[i]!) ? Number(pa[i]) - Number(pb[i]) : byStr(pa[i]!, pb[i]!);
+    if (c) return c;
+  }
+  return pa.length - pb.length;
 }
 
 /** Roll dependency findings up per package, worst risk first. */

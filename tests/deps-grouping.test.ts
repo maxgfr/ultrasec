@@ -51,6 +51,25 @@ describe("compareVersions", () => {
     expect(compareVersions("1.0.0", "1.0.0-rc1")).toBeGreaterThan(0);
     expect(compareVersions("1.0.0-rc2", "1.0.0-rc1")).toBeGreaterThan(0);
   });
+
+  it.each([
+    ["1.0.0-rc.10", "1.0.0-rc.2"],
+    ["1.0.0-rc10", "1.0.0-rc9"],
+    ["1.2.3-r10", "1.2.3-r9"],
+    ["1.0.0-rc.1", "1.0.0-beta.11"],
+    ["1.0.0-alpha.1", "1.0.0-alpha"],
+    ["v2.0.0", "v1.9.0"],
+    ["2.0.0", "v1.9.0"],
+    ["v0.10.0", "v0.9.0-20210101000000-abcdef123456"],
+  ])("ranks %s above %s", (newer, older) => {
+    expect(compareVersions(newer, older)).toBeGreaterThan(0);
+    expect(compareVersions(older, newer)).toBeLessThan(0);
+  });
+
+  it("does not rank by the leading v or by build metadata", () => {
+    expect(compareVersions("v1.2.3", "1.2.3")).toBe(0);
+    expect(compareVersions("v2.0.0+incompatible", "2.0.0")).toBe(0);
+  });
 });
 
 describe("groupAdvisoriesByPackage", () => {
