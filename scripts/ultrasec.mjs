@@ -35446,7 +35446,18 @@ function parseRenameStatus(raw, oldPath) {
 }
 function fileRenamedTo(repo, file, memo) {
   if (fileExistsAtHead(repo, file, memo)) return null;
-  const read = () => git(repo, ["log", "--all", "-M", "--diff-filter=R", "--name-status", "--format=", `--max-count=${LOG_CAP * 4}`]);
+  const read = () => git(repo, [
+    "-c",
+    "core.quotePath=false",
+    "log",
+    "--all",
+    "-M",
+    "--relative",
+    "--diff-filter=R",
+    "--name-status",
+    "--format=",
+    `--max-count=${LOG_CAP * 4}`
+  ]);
   if (memo && memo.renames === void 0) memo.renames = read();
   const out2 = memo ? memo.renames : read();
   if (out2 === null || out2 === void 0) return null;

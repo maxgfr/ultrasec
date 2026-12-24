@@ -296,7 +296,19 @@ export function parseRenameStatus(raw: string, oldPath: string): string | null {
  */
 export function fileRenamedTo(repo: string, file: string, memo?: GitMemo): string | null {
   if (fileExistsAtHead(repo, file, memo)) return null;
-  const read = () => git(repo, ["log", "--all", "-M", "--diff-filter=R", "--name-status", "--format=", `--max-count=${LOG_CAP * 4}`]);
+  const read = () =>
+    git(repo, [
+      "-c",
+      "core.quotePath=false",
+      "log",
+      "--all",
+      "-M",
+      "--relative",
+      "--diff-filter=R",
+      "--name-status",
+      "--format=",
+      `--max-count=${LOG_CAP * 4}`,
+    ]);
   if (memo && memo.renames === undefined) memo.renames = read();
   const out = memo ? memo.renames : read();
   if (out === null || out === undefined) return null;
