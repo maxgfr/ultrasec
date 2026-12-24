@@ -35209,13 +35209,13 @@ var ENCRYPTED_AT_REST = [
   // without the NUL itself: a control character in a regex is a lint error here,
   // and anchoring `GITCRYPT` to the head of the file is just as specific.
   { id: "git-crypt", label: "git-crypt blob", marker: /^.{0,4}GITCRYPT/ },
-  { id: "jasypt", label: "Jasypt/Jenkins encrypted value", marker: /\bENC\([A-Za-z0-9+/=]{16,}\)|\{AQAA[A-Za-z0-9+/=]{16,}\}/ }
+  { id: "jasypt", label: "Jasypt/Jenkins encrypted value", marker: /\bENC\([A-Za-z0-9+/=]{16,}\)|\{AQAA[A-Za-z0-9+/=]{16,}\}/, perValue: true }
 ];
-function encryptedShapeOf(rel2, content) {
+function encryptedShapeOf(rel2, content, line2 = "") {
   const lower = rel2.toLowerCase();
   for (const shape of ENCRYPTED_AT_REST) {
     if (shape.paths?.some((p) => lower.endsWith(p))) return shape;
-    if (shape.marker?.test(content)) return shape;
+    if (shape.marker?.test(shape.perValue ? line2 : content)) return shape;
   }
   return void 0;
 }
@@ -35284,6 +35284,7 @@ function auditSecrets(repo, prune, tree) {
     const lines5 = content.split(/\r?\n/);
     for (let i2 = 0; i2 < lines5.length; i2++) {
       const line2 = lines5[i2];
+      if (encryptedShapeOf("", "", line2)) continue;
       CREDENTIAL_URI.lastIndex = 0;
       let m;
       while ((m = CREDENTIAL_URI.exec(line2)) !== null) {
@@ -35485,7 +35486,7 @@ var RULES17 = [
     severity: "info",
     confidence: "low",
     why: (f, repo, ctx) => {
-      const shape = f.sink?.file ? shapeOf(ctx, repo, f.sink.file, f.atCommit) : void 0;
+      const shape = f.sink?.file ? shapeOf(ctx, repo, f.sink.file, f.sink.line, f.atCommit) : void 0;
       return `de-prioritized: ${f.sink?.file} is a ${shape?.label ?? "ciphertext-by-design file"}, where ciphertext is the point of the file. Check that the ENCRYPTION KEY is not also committed, and that this really is the format it claims.`;
     },
     // Keyed on the CLAIM, not on which tool made it.
@@ -35504,7 +35505,7 @@ var RULES17 = [
     // A SAST finding on a sealed-secret file that claims something ELSE — a
     // malformed manifest, a bad apiVersion — carries a different CWE and is
     // still left at full severity, which is what the original note meant.
-    matches: (f, repo, ctx) => (f.category === "secret" || f.cwe?.toUpperCase() === "CWE-798") && !!f.sink?.file && !!shapeOf(ctx, repo, f.sink.file, f.atCommit)
+    matches: (f, repo, ctx) => (f.category === "secret" || f.cwe?.toUpperCase() === "CWE-798") && !!f.sink?.file && !!shapeOf(ctx, repo, f.sink.file, f.sink.line, f.atCommit)
   },
   {
     id: "test-only-path",
@@ -35600,7 +35601,7 @@ function lineAt(ctx, repo, rel2, line2, commit) {
   }
   return lineCache.get(key)?.[line2 - 1];
 }
-function shapeOf(ctx, repo, rel2, commit) {
+function shapeOf(ctx, repo, rel2, line2, commit) {
   const key = `${repo}\0${commit ?? ""}\0${rel2}`;
   const shapeCache = ctx.shapes;
   if (!shapeCache.has(key)) {
@@ -35615,7 +35616,7 @@ function shapeOf(ctx, repo, rel2, commit) {
     }
     shapeCache.set(key, encryptedShapeOf(rel2, content ?? ""));
   }
-  return shapeCache.get(key);
+  return shapeCache.get(key) ?? encryptedShapeOf("", "", lineAt(ctx, repo, rel2, line2, commit));
 }
 function proposalSummary(items) {
   const byClass = /* @__PURE__ */ new Map();

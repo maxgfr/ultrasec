@@ -138,6 +138,14 @@ describe("encrypted-at-rest", () => {
     expect(classifyNoise(finding({ category: "secret", sink: { file: "plain.yml", line: 1 } }), repo)).toBeUndefined();
   });
 
+  it("demotes only the encrypted value in a file that encrypts one value at a time", () => {
+    const repo = mkdtempSync(join(tmpdir(), "ultrasec-noise-"));
+    writeFileSync(join(repo, "app.properties"), "mail=ENC(G6N718UuyPE5bHyWKyuLQSm02auQPUtm)\napi.key=Kf93hDk2pQ71\n");
+    const at = (line: number) => classifyNoise(finding({ category: "secret", sink: { file: "app.properties", line } }), repo);
+    expect(at(1)).toBe("encrypted-at-rest");
+    expect(at(2)).toBeUndefined();
+  });
+
   it("proposes standard-behavior as the ground, never a verdict", () => {
     expect(NOISE_GROUND["encrypted-at-rest"]).toBe("standard-behavior");
   });

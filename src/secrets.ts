@@ -43,6 +43,8 @@ export interface EncryptedShape {
   paths?: string[];
   /** A marker that proves the file's secrets are ciphertext. */
   marker?: RegExp;
+  /** The marker covers the value on its line, not the rest of the file. */
+  perValue?: boolean;
 }
 
 /**
@@ -65,15 +67,15 @@ export const ENCRYPTED_AT_REST: EncryptedShape[] = [
   // without the NUL itself: a control character in a regex is a lint error here,
   // and anchoring `GITCRYPT` to the head of the file is just as specific.
   { id: "git-crypt", label: "git-crypt blob", marker: /^.{0,4}GITCRYPT/ },
-  { id: "jasypt", label: "Jasypt/Jenkins encrypted value", marker: /\bENC\([A-Za-z0-9+/=]{16,}\)|\{AQAA[A-Za-z0-9+/=]{16,}\}/ },
+  { id: "jasypt", label: "Jasypt/Jenkins encrypted value", marker: /\bENC\([A-Za-z0-9+/=]{16,}\)|\{AQAA[A-Za-z0-9+/=]{16,}\}/, perValue: true },
 ];
 
-/** The shape covering `rel`, if any. `content` is only consulted for `marker`. */
-export function encryptedShapeOf(rel: string, content: string): EncryptedShape | undefined {
+/** The shape covering `line` of `rel`, if any. `content` is only consulted for `marker`. */
+export function encryptedShapeOf(rel: string, content: string, line = ""): EncryptedShape | undefined {
   const lower = rel.toLowerCase();
   for (const shape of ENCRYPTED_AT_REST) {
     if (shape.paths?.some((p) => lower.endsWith(p))) return shape;
-    if (shape.marker?.test(content)) return shape;
+    if (shape.marker?.test(shape.perValue ? line : content)) return shape;
   }
   return undefined;
 }
@@ -178,6 +180,7 @@ export function auditSecrets(repo: string, prune?: (rel: string) => boolean, tre
     const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]!;
+      if (encryptedShapeOf("", "", line)) continue;
       CREDENTIAL_URI.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = CREDENTIAL_URI.exec(line)) !== null) {

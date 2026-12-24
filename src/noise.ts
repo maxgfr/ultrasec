@@ -111,7 +111,7 @@ const RULES: NoiseRule[] = [
     severity: "info",
     confidence: "low",
     why: (f, repo, ctx) => {
-      const shape = f.sink?.file ? shapeOf(ctx, repo, f.sink.file, f.atCommit) : undefined;
+      const shape = f.sink?.file ? shapeOf(ctx, repo, f.sink.file, f.sink.line, f.atCommit) : undefined;
       return `de-prioritized: ${f.sink?.file} is a ${shape?.label ?? "ciphertext-by-design file"}, where ciphertext is the point of the file. Check that the ENCRYPTION KEY is not also committed, and that this really is the format it claims.`;
     },
     // Keyed on the CLAIM, not on which tool made it.
@@ -131,7 +131,7 @@ const RULES: NoiseRule[] = [
     // malformed manifest, a bad apiVersion — carries a different CWE and is
     // still left at full severity, which is what the original note meant.
     matches: (f, repo, ctx) =>
-      (f.category === "secret" || f.cwe?.toUpperCase() === "CWE-798") && !!f.sink?.file && !!shapeOf(ctx, repo, f.sink.file, f.atCommit),
+      (f.category === "secret" || f.cwe?.toUpperCase() === "CWE-798") && !!f.sink?.file && !!shapeOf(ctx, repo, f.sink.file, f.sink.line, f.atCommit),
   },
   {
     id: "test-only-path",
@@ -277,7 +277,7 @@ function lineAt(ctx: NoiseCtx, repo: string, rel: string, line: number, commit?:
 }
 
 /** Cached `encryptedShapeOf` — it reads the file to test the content marker. */
-function shapeOf(ctx: NoiseCtx, repo: string, rel: string, commit?: string): ReturnType<typeof encryptedShapeOf> {
+function shapeOf(ctx: NoiseCtx, repo: string, rel: string, line: number, commit?: string): ReturnType<typeof encryptedShapeOf> {
   const key = `${repo}\u0000${commit ?? ""}\u0000${rel}`;
   const shapeCache = ctx.shapes;
   if (!shapeCache.has(key)) {
@@ -300,7 +300,7 @@ function shapeOf(ctx: NoiseCtx, repo: string, rel: string, commit?: string): Ret
     // very population a history scan exists to surface.
     shapeCache.set(key, encryptedShapeOf(rel, content ?? ""));
   }
-  return shapeCache.get(key);
+  return shapeCache.get(key) ?? encryptedShapeOf("", "", lineAt(ctx, repo, rel, line, commit));
 }
 
 /**

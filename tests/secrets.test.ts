@@ -124,4 +124,9 @@ describe("auditSecrets — what it must not miss", () => {
     const line = "DATABASE_URL=postgres://app:Kf93hDk2pQ@db.internal/app\n";
     expect(auditOf({ ".env.production": line, ".env.local": line, ".env.example": line }).sort()).toEqual([".env.local:1", ".env.production:1"]);
   });
+
+  it("a plain password next to an encrypted value", () => {
+    const text = "mail=ENC(G6N718UuyPE5bHyWKyuLQSm02auQPUtm)\nurl=postgres://app:Kf93hDk2pQ@db.internal/app\n";
+    expect(auditOf({ "application.properties": text })).toEqual(["application.properties:2"]);
+  });
 });
