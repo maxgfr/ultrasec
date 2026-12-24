@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadDossier, writeDossier, countBySeverity, type Dossier } from "../store.js";
 import { emitWorklist, persistFindings, stageFiles, wantsMdTwin } from "../stage.js";
-import { scanRepo, extractionTier, type ScanOptions } from "../scan.js";
+import { scanRepo, extractionTier, type RepoScan, type ScanOptions } from "../scan.js";
 import { buildGraph } from "../graph.js";
 import { enumerateTaint } from "../taint.js";
 import { buildAttackSurface } from "../map.js";
@@ -64,10 +64,11 @@ export type StageName = (typeof ALL_STAGES)[number];
 
 interface StageDef {
   /** Emit the worklist; return its path (the JSON the agent reads) + the file the agent writes.
-   *  `md` also writes the human brief twin (see stage.ts for why it is opt-in). */
-  emit(repo: string, run: string, dossier: Dossier, md: boolean): { worklist: string; outName: string };
+   *  `md` also writes the human brief twin (see stage.ts for why it is opt-in).
+   *  `scan` is the whole repository, read once for the stages that need it. */
+  emit(repo: string, run: string, dossier: Dossier, md: boolean, scan: () => RepoScan): { worklist: string; outName: string };
   /** Pure apply for the agent's output → new findings (absent for context/narrative). */
-  applyPure?(repo: string, run: string, dossier: Dossier, raw: string): Finding[];
+  applyPure?(repo: string, run: string, dossier: Dossier, raw: string, scan: () => RepoScan): Finding[];
   /** Whether a `--cross-check` second agent reconciles this stage. */
   crossCheckable: boolean;
   /** Side artifacts a stage writes from the raw agent output (a map, a rule
@@ -108,8 +109,8 @@ function rowsOf<T>(stage: string, parsed: ParseResult<T>): T[] {
 const STAGES: Record<StageName, StageDef> = {
   context: {
     crossCheckable: false,
-    emit(repo, run, _dossier, md) {
-      const scan = scanRepo(repo);
+    emit(repo, run, _dossier, md, scanned) {
+      const scan = scanned();
       const scaffold = buildContextScaffold(repo, scan, buildAttackSurface(scan));
       const wl = join(run, "CONTEXT.scaffold.json");
       writeFileSync(wl, JSON.stringify(scaffold, null, 2));
@@ -121,8 +122,8 @@ const STAGES: Record<StageName, StageDef> = {
   },
   assumptions: {
     crossCheckable: false,
-    emit(repo, run, _dossier, md) {
-      const items = buildAssumptionWorklist(scanRepo(repo));
+    emit(repo, run, _dossier, md, scanned) {
+      const items = buildAssumptionWorklist(scanned());
       const f = stageFiles("ASSUMPTIONS");
       const worklist = emitWorklist(run, f, items, () => renderAssumptionsMd(items, loadContextDoc(run)), { md });
       return { worklist, outName: "ASSUMPTIONS.json" };
@@ -158,16 +159,16 @@ const STAGES: Record<StageName, StageDef> = {
   // contained none of the app's routes at all.
   guards: {
     crossCheckable: false,
-    emit(repo, run, _dossier, md) {
-      const scan = scanRepo(repo);
+    emit(repo, run, _dossier, md, scanned) {
+      const scan = scanned();
       const opts = { detected: runStack(run) };
       const rows = buildGuardMatrix(scan, "auth", [], opts);
       const f = stageFiles("GUARDS");
       const worklist = emitWorklist(run, f, rows, () => renderGuardsMd(rows, loadContextDoc(run), "auth", hasMarker(scan, "auth", [], opts)), { md });
       return { worklist, outName: "GUARDS.json" };
     },
-    applyPure: (repo, run, dossier, raw) => {
-      const byId = new Map(buildGuardMatrix(scanRepo(repo), "auth", [], { detected: detectedIds(dossier.manifest.frameworks) }).map((r) => [r.id, r]));
+    applyPure: (repo, run, dossier, raw, scanned) => {
+      const byId = new Map(buildGuardMatrix(scanned(), "auth", [], { detected: detectedIds(dossier.manifest.frameworks) }).map((r) => [r.id, r]));
       const discoveries = rowsOf("guards", parseGuardVerdicts(raw))
         .filter((r) => r.verdict === "unguarded")
         .map((r) => {
@@ -185,16 +186,16 @@ const STAGES: Record<StageName, StageDef> = {
   // should already know about when it picks where to look.
   throttle: {
     crossCheckable: false,
-    emit(repo, run, _dossier, md) {
-      const scan = scanRepo(repo);
+    emit(repo, run, _dossier, md, scanned) {
+      const scan = scanned();
       const opts = { detected: runStack(run) };
       const rows = buildGuardMatrix(scan, "throttle", [], opts);
       const f = stageFiles(LENSES.throttle.stem);
       const worklist = emitWorklist(run, f, rows, () => renderGuardsMd(rows, loadContextDoc(run), "throttle", hasMarker(scan, "throttle", [], opts)), { md });
       return { worklist, outName: "THROTTLE.json" };
     },
-    applyPure: (repo, run, dossier, raw) => {
-      const byId = new Map(buildGuardMatrix(scanRepo(repo), "throttle", [], { detected: detectedIds(dossier.manifest.frameworks) }).map((r) => [r.id, r]));
+    applyPure: (repo, run, dossier, raw, scanned) => {
+      const byId = new Map(buildGuardMatrix(scanned(), "throttle", [], { detected: detectedIds(dossier.manifest.frameworks) }).map((r) => [r.id, r]));
       const discoveries = rowsOf("throttle", parseGuardVerdicts(raw, "throttle"))
         .filter((r) => r.verdict === "unthrottled")
         .map((r) => {
@@ -209,8 +210,8 @@ const STAGES: Record<StageName, StageDef> = {
   },
   investigate: {
     crossCheckable: false,
-    emit(repo, run, dossier, md) {
-      const surface = buildAttackSurface(scanRepo(repo));
+    emit(repo, run, dossier, md, scanned) {
+      const surface = buildAttackSurface(scanned());
       const regions = buildInvestigateWorklist(surface, dossier.graph, [], undefined, buildClassHunts(dossier.manifest, surface));
       const f = stageFiles("INVESTIGATE");
       const worklist = emitWorklist(run, f, investigateTodo(regions), () => renderInvestigateMd(regions, loadContextDoc(run)), { md });
@@ -394,10 +395,15 @@ export function runPipeline(opts: PipelineOptions): PipelineResult {
     actions.push("scan");
   }
 
+  // The stages that read the whole repository share one scan of it, until an
+  // agent has run: whatever that did to the tree, the next stage must see.
+  let shared: RepoScan | undefined;
+  const scanned = (): RepoScan => (shared ??= scanRepo(opts.repo));
+
   for (const name of opts.stages) {
     const stage = STAGES[name];
     const dossier = loadDossier(opts.run);
-    const { worklist, outName } = stage.emit(opts.repo, opts.run, dossier, opts.md ?? wantsMdTwin());
+    const { worklist, outName } = stage.emit(opts.repo, opts.run, dossier, opts.md ?? wantsMdTwin(), scanned);
     actions.push(`emit:${name}`);
     emitted.push({ stage: name, worklist, outName });
 
@@ -406,6 +412,7 @@ export function runPipeline(opts: PipelineOptions): PipelineResult {
     const outPath = join(opts.run, outName);
     const instruction = `${stage.instruction(opts.repo, opts.run, worklist, outPath)} ${SOLE_OUTPUT(outPath)}`;
     const r = opts.runner!.fill({ stage: name, run: opts.run, worklist, outPath, instruction });
+    shared = undefined;
     externalCalls++;
     actions.push(`fill:${name}`);
     if (!r.ok) {
@@ -425,15 +432,16 @@ export function runPipeline(opts: PipelineOptions): PipelineResult {
     if (!stage.applyPure) continue; // context / narrative / assumptions: no findings to fold
 
     const after = loadDossier(opts.run);
-    const primary = stage.applyPure(opts.repo, opts.run, after, readFileSync(outPath, "utf8"));
+    const primary = stage.applyPure(opts.repo, opts.run, after, readFileSync(outPath, "utf8"), scanned);
 
     if (opts.crossRunner && stage.crossCheckable) {
       const crossPath = join(opts.run, `${outName}.cross.json`);
       const crossInstr = `${stage.instruction(opts.repo, opts.run, worklist, crossPath)} ${SOLE_OUTPUT(crossPath)}`;
       const cr = opts.crossRunner.fill({ stage: `${name}:cross`, run: opts.run, worklist, outPath: crossPath, instruction: crossInstr });
+      shared = undefined;
       externalCalls++;
       if (cr.ok) {
-        const cross = stage.applyPure(opts.repo, opts.run, after, readFileSync(crossPath, "utf8"));
+        const cross = stage.applyPure(opts.repo, opts.run, after, readFileSync(crossPath, "utf8"), scanned);
         const rec = reconcileCrossCheck(primary, cross);
         escalated.push(...rec.escalated);
         persistFindings(opts.run, after, rec.findings);
