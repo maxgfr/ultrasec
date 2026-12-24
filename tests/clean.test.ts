@@ -73,6 +73,22 @@ describe("clean — output removal", () => {
     for (const f of [...DELIVERABLES, ...INTERMEDIATES]) expect(has(run, f)).toBe(true);
   });
 
+  it("a --run with no folder is refused, not read as the default one", () => {
+    const run = makeRun();
+    const cwd = process.cwd();
+    process.chdir(join(run, ".."));
+    try {
+      for (const argv of [
+        ["clean", "--run", "--all"],
+        ["clean", "--run=", "--all"],
+      ])
+        expect(runClean(parseArgs(argv)), argv.join(" ")).toBe(2);
+    } finally {
+      process.chdir(cwd);
+    }
+    for (const f of [...DELIVERABLES, ...INTERMEDIATES]) expect(has(run, f)).toBe(true);
+  });
+
   it("--keep-output leaves the whole dossier untouched", () => {
     const run = makeRun();
     runClean(parseArgs(["clean", "--run", run, "--keep-output"]));

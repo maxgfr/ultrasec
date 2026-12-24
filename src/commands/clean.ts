@@ -85,6 +85,10 @@ function docker(args: string[]): { ok: boolean; out: string } {
 }
 
 export function runClean(args: ParsedArgs): number {
+  if ("run" in args.flags && !flagStr(args, "run")) {
+    eprintln("ultrasec clean: --run needs a folder — nothing was removed.");
+    return 2;
+  }
   const run = resolve(flagStr(args, "run") ?? ".ultrasec");
   const dry = flagBool(args, "dry-run");
   const withDocker = flagBool(args, "docker");

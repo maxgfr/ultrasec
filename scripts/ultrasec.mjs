@@ -52891,6 +52891,10 @@ function docker(args2) {
   }
 }
 function runClean(args2) {
+  if ("run" in args2.flags && !flagStr(args2, "run")) {
+    eprintln("ultrasec clean: --run needs a folder \u2014 nothing was removed.");
+    return 2;
+  }
   const run2 = resolve39(flagStr(args2, "run") ?? ".ultrasec");
   const dry = flagBool(args2, "dry-run");
   const withDocker = flagBool(args2, "docker");
