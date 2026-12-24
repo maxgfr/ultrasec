@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,6 +104,20 @@ describe("mergeDossier", () => {
     const next = dossier([finding("a")]); // full re-scan (no scopes), not truncated
     const merged = mergeDossier(prev, next);
     expect(merged.manifest.truncation).toBeUndefined(); // stale cap cleared
+  });
+
+  it("keeps the ruled row of two that share an id, and says a row was dropped", () => {
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const prev = dossier([]);
+    prev.manifest.duplicateIds = [{ id: "z", dropped: 1, differing: false }];
+    const next = dossier([finding("a", { status: "confirmed", message: "first" }), finding("a", { message: "second" })]);
+    const merged = mergeDossier(prev, next);
+    err.mockRestore();
+    expect(merged.findings.map((f) => f.message)).toEqual(["first"]);
+    expect(merged.manifest.duplicateIds).toEqual([
+      { id: "a", dropped: 1, differing: true },
+      { id: "z", dropped: 1, differing: false },
+    ]);
   });
 
   it("unions scopes and is idempotent", () => {

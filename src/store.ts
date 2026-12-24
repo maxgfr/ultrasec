@@ -214,7 +214,11 @@ export function preserveAdjudication(next: Finding, old: Finding): Finding {
 export function mergeDossier(prev: Dossier, next: Dossier): Dossier {
   const byId = new Map<string, Finding>();
   for (const f of prev.findings) byId.set(f.id, f);
-  for (const f of next.findings) {
+  // Collapsed here, where a later row of one id would silently replace the first.
+  const { findings: fresh, duplicates } = dedupeFindings(next.findings);
+  if (duplicates.length) warnDuplicates(duplicates);
+  const duplicateIds = [...new Map([...(prev.manifest.duplicateIds ?? []), ...duplicates].map((d) => [d.id, d])).values()].sort((a, b) => byStr(a.id, b.id));
+  for (const f of fresh) {
     const old = byId.get(f.id);
     if (old && old.status !== "open") {
       // preserve adjudication; keep `next`'s deterministic fields (severity/path/risk).
@@ -266,6 +270,7 @@ export function mergeDossier(prev: Dossier, next: Dossier): Dossier {
     counts: { findings: findings.length, bySeverity: countBySeverity(findings) },
     ...(truncation ? { truncation } : { truncation: undefined }),
     ...(scopes.length ? { scopes } : {}),
+    ...(duplicateIds.length ? { duplicateIds } : {}),
     ...(sbom ? { sbom } : {}),
   };
 
