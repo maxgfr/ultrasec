@@ -3,7 +3,7 @@ name: ultrasec
 description: Audit a codebase for exploitable security issues with cross-file tracing, scanner adjudication, and grounded findings. Use only when the user explicitly asks for ultrasec or a security audit. E.g. "audit this repo", "is this finding real?", "check my dependencies and secrets", "did anyone attack us in these logs?", "fais un audit de sécurité".
 license: MIT
 metadata:
-  version: 1.145.1
+  version: 1.145.2
 ---
 
 # ultrasec

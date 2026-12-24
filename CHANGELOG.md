@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here, generated automatically from the [Conventional Commits](https://www.conventionalcommits.org/) by [semantic-release](https://github.com/semantic-release/semantic-release).
 
+## [1.145.2](https://github.com/maxgfr/ultrasec/compare/v1.145.1...v1.145.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **clean:** know every file of the scan cache as ultrasec's own ([17a5459](https://github.com/maxgfr/ultrasec/commit/17a5459e8d2d3f8435cb33720ac4f047d33f800f))
+* **clean:** leave the files that others put in .work/ and cache/ ([626f974](https://github.com/maxgfr/ultrasec/commit/626f9749f15a40c2f0622f24c0e71823aa9f41cb))
+* **map:** name the source files left out for their size ([bcfbf28](https://github.com/maxgfr/ultrasec/commit/bcfbf28c35bba489a9cf3633817d5997fa03fec5))
+* **scan:** name the source files left out for their size ([576e076](https://github.com/maxgfr/ultrasec/commit/576e07694ea4b0e636de900d18539d50e2b36fc1))
+
 ## [1.145.1](https://github.com/maxgfr/ultrasec/compare/v1.145.0...v1.145.1) (2026-12-24)
 
 
