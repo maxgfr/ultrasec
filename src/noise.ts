@@ -207,7 +207,12 @@ const RULES: NoiseRule[] = [
       // Nobody has to run a line to read the key that is on it: only a regex, which
       // holds the shape of a credential and not one, clears a credential claim.
       if (claimsCredential(f)) return BARE_REGEX_LINE.test(line);
-      return PATTERN_METADATA.test(line) || BARE_REGEX_LINE.test(line) || WHOLE_LINE_COMMENT.test(line);
+      return (
+        PATTERN_METADATA.test(line) ||
+        BARE_REGEX_LINE.test(line) ||
+        WHOLE_LINE_COMMENT.test(line) ||
+        (HASH_COMMENT.test(line) && !NO_HASH_COMMENT.test(f.sink.file))
+      );
     },
   },
   {
@@ -254,7 +259,11 @@ const CREDENTIAL_SHAPE =
  * Anchored at the line start, so a statement with a trailing comment is
  * untouched.
  */
-const WHOLE_LINE_COMMENT = /^\s*(?:\/\/|#|\*|<!--)/;
+const WHOLE_LINE_COMMENT = /^\s*(?:\/\/|\*(?:[\s*/]|$)|<!--)/;
+
+/** `#` starts a comment, except where it is a directive, an attribute or a private field. */
+const HASH_COMMENT = /^\s*#/;
+const NO_HASH_COMMENT = /\.(?:c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|cs|swift|rs|[cm]?[jt]sx?|vue|svelte)$/i;
 
 /** A line that is nothing but a regex literal — how rule arrays are written. */
 const BARE_REGEX_LINE = /^\s*\/(?:[^/\\\n]|\\.)+\/[gimsuy]*\s*,?\s*$/;

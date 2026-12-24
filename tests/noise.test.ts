@@ -233,6 +233,19 @@ describe("pattern-declaration", () => {
     expect(classifyNoise({ ...f, category: "secret" }, repo)).toBe("pattern-declaration");
   });
 
+  it("does NOT take a statement that starts with * or # for a comment", () => {
+    const at = (file: string, line: string) => {
+      const repo = mkdtempSync(join(tmpdir(), "usec-decl-"));
+      writeFileSync(join(repo, file), `${line}\n`);
+      return classifyNoise(finding({ category: "sast", sink: { file, line: 1 } }), repo);
+    };
+    expect(at("a.c", "  *out = strcpy(buf, argv[1]);")).toBeUndefined();
+    expect(at("a.c", "#define RUN(x) system(x)")).toBeUndefined();
+    expect(at("a.js", '  #run = eval("code");')).toBeUndefined();
+    expect(at("a.c", " * never call system(x) here")).toBe("pattern-declaration");
+    expect(at("a.py", "#os.system(x)")).toBe("pattern-declaration");
+  });
+
   it("does NOT demote a dependency advisory", () => {
     const { repo } = repoWith('  note: "alg: none",');
     const dep = finding({ category: "dep", sink: { file: "rules.ts", line: 2 } });

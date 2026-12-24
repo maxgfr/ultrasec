@@ -35571,7 +35571,7 @@ var RULES17 = [
       const line2 = lineAt(ctx, repo, f.sink.file, f.sink.line, f.atCommit);
       if (!line2) return false;
       if (claimsCredential(f)) return BARE_REGEX_LINE.test(line2);
-      return PATTERN_METADATA.test(line2) || BARE_REGEX_LINE.test(line2) || WHOLE_LINE_COMMENT.test(line2);
+      return PATTERN_METADATA.test(line2) || BARE_REGEX_LINE.test(line2) || WHOLE_LINE_COMMENT.test(line2) || HASH_COMMENT2.test(line2) && !NO_HASH_COMMENT.test(f.sink.file);
     }
   },
   {
@@ -35589,7 +35589,9 @@ var RULES17 = [
 var PATTERN_METADATA = /^\s*(?:re|regex|regexp|pattern|patterns|rule|rules|note|title|description|detail|remediation|example|examples|hint|advice|summary|docs?)\s*:\s*(?:\/|["'`])/;
 var RESOURCE_NAME = /\b(?:SPREADSHEET|SHEET|WORKSHEET|DOC|DOCUMENT|FOLDER|DRIVE|DATASET|CALENDAR|PROJECT|BUCKET|WORKSPACE|CHANNEL|TENANT|ORG|GROUP)[_-]?(?:KEY|ID|GID|UUID|SLUG)\b/i;
 var CREDENTIAL_SHAPE = /-----BEGIN|\beyJ[A-Za-z0-9_-]{10,}|\bAKIA[0-9A-Z]{12,}|\b(?:sk|rk)-[A-Za-z0-9]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bxox[baprs]-|\bAIza[0-9A-Za-z_-]{30,}/;
-var WHOLE_LINE_COMMENT = /^\s*(?:\/\/|#|\*|<!--)/;
+var WHOLE_LINE_COMMENT = /^\s*(?:\/\/|\*(?:[\s*/]|$)|<!--)/;
+var HASH_COMMENT2 = /^\s*#/;
+var NO_HASH_COMMENT = /\.(?:c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|cs|swift|rs|[cm]?[jt]sx?|vue|svelte)$/i;
 var BARE_REGEX_LINE = /^\s*\/(?:[^/\\\n]|\\.)+\/[gimsuy]*\s*,?\s*$/;
 function lineAt(ctx, repo, rel2, line2, commit) {
   if (commit) return lineContentAtCommit(repo, commit, rel2, line2) ?? void 0;
