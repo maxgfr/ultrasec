@@ -1,6 +1,6 @@
 import type { RepoScan } from "./scan.js";
 import { enclosingSymbolName } from "./scan.js";
-import type { Graph } from "./graph.js";
+import type { CallerRef, Graph } from "./graph.js";
 import { langForFile } from "./lang.js";
 import { isTestPath } from "./vendor/codeindex-engine.mjs";
 import { findSources, cweUrl, LOG_SINKS, UNRESOLVED_RECEIVER, type SinkHit, type SourceHit } from "./catalog.js";
@@ -174,6 +174,19 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
     const la = langForFile(a)?.id;
     const lb = langForFile(b)?.id;
     return !!la && la === lb;
+  };
+
+  /** The calls a walk can step back to from `sym` of `file`, kept: many sinks share a wrapper. */
+  const callerCache = new Map<string, CallerRef[]>();
+  const callersOf = (sym: string, file: string, exported: boolean): CallerRef[] => {
+    const key = `${file}#${sym}`;
+    let list = callerCache.get(key);
+    if (!list) {
+      const all = graph.callersBySymbol?.[sym];
+      list = (Array.isArray(all) ? all : []).filter((c) => c.file === file || (exported && sameLanguage(c.file, file) && linksTo(c.file, file)));
+      callerCache.set(key, list);
+    }
+    return list;
   };
 
   const findings: Finding[] = [];
@@ -357,8 +370,7 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
         // EVERY cross-file hop now, ambiguous or not; `linksTo` keeps its own
         // escape hatch for a caller with no imports recorded, which is what
         // preserves recall where the engine could not see the edges.
-        const callerList = graph.callersBySymbol?.[fr.sym];
-        for (const caller of Array.isArray(callerList) ? callerList : []) {
+        for (const caller of callersOf(fr.sym, fr.file, exported)) {
           if (caller.file === fr.file) {
             // A caller in the same file needs no export. One step only, and only
             // for the input that caller reads itself: what lies above it in the
@@ -368,9 +380,6 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
               close({ file: caller.file, sym: caller.symbol, entryLine: caller.line, hops: [hop, ...fr.hops], depth: fr.depth + 1 }, true);
             continue;
           }
-          if (!exported) continue;
-          if (!sameLanguage(caller.file, fr.file)) continue;
-          if (!linksTo(caller.file, fr.file)) continue;
           const key = `${caller.file}#${caller.symbol ?? caller.line}`;
           const hop: PathStep = { file: caller.file, line: caller.line, symbol: caller.symbol, why: `calls ${fr.sym}()` };
           const frame: Frame = { file: caller.file, sym: caller.symbol, entryLine: caller.line, hops: [hop, ...fr.hops], depth: fr.depth + 1 };
