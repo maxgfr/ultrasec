@@ -52763,7 +52763,7 @@ function deliverReport(run2, dossier, opts = {}) {
   if (wantHtml) write("REPORT.html", renderReportHtml(md));
   for (const stale of [...wantMd ? [] : ["REPORT.md"], ...wantHtml ? [] : ["REPORT.html"], "SUMMARY.md", "index.html"]) {
     const p = join81(run2, stale);
-    const wroteIt = stale.startsWith("REPORT.") ? existsSync41(p) && /ultrasec/i.test(readFileSync45(p, "utf8")) : isOurs(run2, stale);
+    const wroteIt = stale.startsWith("REPORT.") ? existsSync41(p) && /^(# |<!doctype[\s\S]*?<title>)Security audit[\s\S]*ultrasec/.test(readFileSync45(p, "utf8")) : isOurs(run2, stale);
     if (wroteIt) {
       rmSync11(p, { force: true });
       removed.push(p);

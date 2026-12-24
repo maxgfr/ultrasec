@@ -89,8 +89,10 @@ export function deliverReport(run: string, dossier: Dossier, opts: DeliverOption
   // layout's outputs, would sit next to the new report and contradict it.
   for (const stale of [...(wantMd ? [] : ["REPORT.md"]), ...(wantHtml ? [] : ["REPORT.html"]), "SUMMARY.md", "index.html"]) {
     const p = join(run, stale);
-    // `index.html` is anybody's name: only a page this tool wrote is stale.
-    const wroteIt = stale.startsWith("REPORT.") ? existsSync(p) && /ultrasec/i.test(readFileSync(p, "utf8")) : isOurs(run, stale);
+    // These are anybody's names: only a page this tool wrote is stale, and a report opens with its title.
+    const wroteIt = stale.startsWith("REPORT.")
+      ? existsSync(p) && /^(# |<!doctype[\s\S]*?<title>)Security audit[\s\S]*ultrasec/.test(readFileSync(p, "utf8"))
+      : isOurs(run, stale);
     if (wroteIt) {
       rmSync(p, { force: true });
       removed.push(p);

@@ -100,6 +100,20 @@ describe("render gate", () => {
     }
   });
 
+  it("removes the stale report of the other format, not somebody's notes of that name", () => {
+    seed([finding()]);
+    const notes = "# Meeting notes\n\nAbout ultrasec and release 2.\n";
+    writeFileSync(join(run, "REPORT.md"), notes);
+    writeFileSync(join(run, "REPORT.html"), "<title>Notes on ultrasec</title>");
+    runRender({ _: ["render"], flags: { run, html: true, "no-journal": true } });
+    expect(readFileSync(join(run, "REPORT.md"), "utf8")).toBe(notes);
+    writeFileSync(join(run, "REPORT.md"), "# Security audit \u2014 report\n\nultrasec 1.0.0\n");
+    runRender({ _: ["render"], flags: { run, html: true, "no-journal": true } });
+    expect(existsSync(join(run, "REPORT.md"))).toBe(false);
+    runRender({ _: ["render"], flags: { run, "no-journal": true } });
+    expect(existsSync(join(run, "REPORT.html"))).toBe(false);
+  });
+
   it("still accepts --draft (a no-op now that a written draft exits 0)", () => {
     seed([finding()]);
     expect(runRender({ _: ["render"], flags: { run, draft: true, "no-journal": true } })).toBe(0);
