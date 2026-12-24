@@ -7,6 +7,7 @@ import {
   contextMarkers,
   guardDiscovery,
   guardTotals,
+  hasMarker,
   parseGuardVerdicts,
   renderGuardsMd,
   GUARD_LENSES,
@@ -144,11 +145,13 @@ export function runGuards(args: ParsedArgs): number {
     return code;
   }
 
-  const rows: GuardRow[] = buildGuardMatrix(scanRepo(repo), lens, markers, matrixOpts);
+  const scan = scanRepo(repo);
+  const rows: GuardRow[] = buildGuardMatrix(scan, lens, markers, matrixOpts);
+  const elsewhere = hasMarker(scan, lens, markers, matrixOpts);
   const files = stageFiles(spec.stem);
   const wroteMd = wantsMdTwin(args);
-  const todoPath = emitWorklist(run, files, rows, () => renderGuardsMd(rows, loadContextDoc(run), lens), { md: wroteMd });
-  const t = guardTotals(rows);
+  const todoPath = emitWorklist(run, files, rows, () => renderGuardsMd(rows, loadContextDoc(run), lens, elsewhere), { md: wroteMd });
+  const t = guardTotals(rows, elsewhere);
 
   // Record the pass, so `coverage` can stop calling CWE-306/862 (auth) and
   // CWE-407/770 (throttle) "not enumerated". Written on EMIT rather than on

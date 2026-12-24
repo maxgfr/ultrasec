@@ -22,7 +22,7 @@ import { buildRevalidateWorklist, renderRevalidateMd, applyRevalidations, parseR
 import { buildAssumptionWorklist, renderAssumptionsMd, parseAssumptionResults, renderAssumptionMap, unenforced, LEADS_FILE } from "../assumptions.js";
 import { buildVariantWorklist, renderVariantsMd, parseVariantResults, renderRegressionRules } from "../variants.js";
 import { detectedIds } from "../classes/markers.js";
-import { buildGuardMatrix, renderGuardsMd, parseGuardVerdicts, guardDiscovery, LENSES } from "../guards.js";
+import { buildGuardMatrix, hasMarker, renderGuardsMd, parseGuardVerdicts, guardDiscovery, LENSES } from "../guards.js";
 import { buildNarrativeWorklist, renderNarrativeWorklistMd } from "../narrative.js";
 import { buildImplementWorklist, renderImplementMd, loadNarrative } from "../implement.js";
 import type { AgentRunner } from "./agent.js";
@@ -159,9 +159,11 @@ const STAGES: Record<StageName, StageDef> = {
   guards: {
     crossCheckable: false,
     emit(repo, run, _dossier, md) {
-      const rows = buildGuardMatrix(scanRepo(repo), "auth", [], { detected: runStack(run) });
+      const scan = scanRepo(repo);
+      const opts = { detected: runStack(run) };
+      const rows = buildGuardMatrix(scan, "auth", [], opts);
       const f = stageFiles("GUARDS");
-      const worklist = emitWorklist(run, f, rows, () => renderGuardsMd(rows, loadContextDoc(run)), { md });
+      const worklist = emitWorklist(run, f, rows, () => renderGuardsMd(rows, loadContextDoc(run), "auth", hasMarker(scan, "auth", [], opts)), { md });
       return { worklist, outName: "GUARDS.json" };
     },
     applyPure: (repo, run, dossier, raw) => {
@@ -184,9 +186,11 @@ const STAGES: Record<StageName, StageDef> = {
   throttle: {
     crossCheckable: false,
     emit(repo, run, _dossier, md) {
-      const rows = buildGuardMatrix(scanRepo(repo), "throttle", [], { detected: runStack(run) });
+      const scan = scanRepo(repo);
+      const opts = { detected: runStack(run) };
+      const rows = buildGuardMatrix(scan, "throttle", [], opts);
       const f = stageFiles(LENSES.throttle.stem);
-      const worklist = emitWorklist(run, f, rows, () => renderGuardsMd(rows, loadContextDoc(run), "throttle"), { md });
+      const worklist = emitWorklist(run, f, rows, () => renderGuardsMd(rows, loadContextDoc(run), "throttle", hasMarker(scan, "throttle", [], opts)), { md });
       return { worklist, outName: "THROTTLE.json" };
     },
     applyPure: (repo, run, dossier, raw) => {

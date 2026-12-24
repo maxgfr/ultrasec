@@ -48702,7 +48702,13 @@ function buildGuardMatrix(scan2, lens = "auth", extraMarkers = [], opts = {}) {
   }
   return rows.sort((a, b) => byStr(a.file, b.file) || a.line - b.line);
 }
-function guardTotals(rows) {
+function hasMarker(scan2, lens = "auth", extraMarkers = [], opts = {}) {
+  const marker = withProjectMarkers(opts.detected ? markerFor(lens, opts.detected) : LENSES2[lens].marker, extraMarkers);
+  return scan2.files.some(
+    (f) => langForFile(f.rel) && (opts.includeTests || !isTestPath(f.rel)) && readText2(join75(scan2.repo, f.rel)).split(/\r?\n/).some((l) => marker.exec(l))
+  );
+}
+function guardTotals(rows, markerElsewhere = false) {
   const unguarded = rows.filter((r) => r.state === "unguarded");
   return {
     handlers: rows.length,
@@ -48711,15 +48717,15 @@ function guardTotals(rows) {
     // Not "every row is unguarded" — that is also true of one badly-written
     // route file. It takes a handler population big enough for the absence to
     // be a property of the application rather than of a file.
-    noMarkerAnywhere: rows.length >= 3 && unguarded.length === rows.length,
+    noMarkerAnywhere: !markerElsewhere && rows.length >= 3 && unguarded.length === rows.length,
     unguardedLoginShaped: unguarded.filter((r) => r.loginShape).length
   };
 }
 function wrapsNote(r) {
   return r.wraps?.length ? ` (wraps ${r.wraps.map((w) => `\`${w}()\``).join(", ")})` : "";
 }
-function renderGuardsMd(rows, context, lens = "auth") {
-  const t = guardTotals(rows);
+function renderGuardsMd(rows, context, lens = "auth", markerElsewhere = false) {
+  const t = guardTotals(rows, markerElsewhere);
   const spec = LENSES2[lens];
   const [present, absent, waived] = spec.verdicts;
   const throttling = lens === "throttle";
@@ -48963,11 +48969,13 @@ function runGuards(args2) {
     if (strict && (unknown.length || res.rejected.length)) return 1;
     return code;
   }
-  const rows = buildGuardMatrix(scanRepo2(repo), lens, markers, matrixOpts);
+  const scan2 = scanRepo2(repo);
+  const rows = buildGuardMatrix(scan2, lens, markers, matrixOpts);
+  const elsewhere = hasMarker(scan2, lens, markers, matrixOpts);
   const files = stageFiles(spec.stem);
   const wroteMd = wantsMdTwin(args2);
-  const todoPath = emitWorklist(run2, files, rows, () => renderGuardsMd(rows, loadContextDoc(run2), lens), { md: wroteMd });
-  const t = guardTotals(rows);
+  const todoPath = emitWorklist(run2, files, rows, () => renderGuardsMd(rows, loadContextDoc(run2), lens, elsewhere), { md: wroteMd });
+  const t = guardTotals(rows, elsewhere);
   writeDossier(run2, { ...dossier, manifest: { ...dossier.manifest, passes: { ...dossier.manifest.passes, [spec.pass]: true } } });
   if (flagBool(args2, "json")) {
     println(JSON.stringify({ todo: todoPath, items: rows.length, counts: t }));
@@ -53091,9 +53099,11 @@ var STAGES2 = {
   guards: {
     crossCheckable: false,
     emit(repo, run2, _dossier, md) {
-      const rows = buildGuardMatrix(scanRepo2(repo), "auth", [], { detected: runStack(run2) });
+      const scan2 = scanRepo2(repo);
+      const opts = { detected: runStack(run2) };
+      const rows = buildGuardMatrix(scan2, "auth", [], opts);
       const f = stageFiles("GUARDS");
-      const worklist = emitWorklist(run2, f, rows, () => renderGuardsMd(rows, loadContextDoc(run2)), { md });
+      const worklist = emitWorklist(run2, f, rows, () => renderGuardsMd(rows, loadContextDoc(run2), "auth", hasMarker(scan2, "auth", [], opts)), { md });
       return { worklist, outName: "GUARDS.json" };
     },
     applyPure: (repo, run2, dossier, raw) => {
@@ -53112,9 +53122,11 @@ var STAGES2 = {
   throttle: {
     crossCheckable: false,
     emit(repo, run2, _dossier, md) {
-      const rows = buildGuardMatrix(scanRepo2(repo), "throttle", [], { detected: runStack(run2) });
+      const scan2 = scanRepo2(repo);
+      const opts = { detected: runStack(run2) };
+      const rows = buildGuardMatrix(scan2, "throttle", [], opts);
       const f = stageFiles(LENSES2.throttle.stem);
-      const worklist = emitWorklist(run2, f, rows, () => renderGuardsMd(rows, loadContextDoc(run2), "throttle"), { md });
+      const worklist = emitWorklist(run2, f, rows, () => renderGuardsMd(rows, loadContextDoc(run2), "throttle", hasMarker(scan2, "throttle", [], opts)), { md });
       return { worklist, outName: "THROTTLE.json" };
     },
     applyPure: (repo, run2, dossier, raw) => {

@@ -503,6 +503,24 @@ export function buildGuardMatrix(
   return rows.sort((a, b) => byStr(a.file, b.file) || a.line - b.line);
 }
 
+/** Whether a marker of the lens is anywhere in the scanned code, handler or not: a global middleware guards from outside. */
+export function hasMarker(
+  scan: RepoScan,
+  lens: GuardLens = "auth",
+  extraMarkers: readonly string[] = [],
+  opts: { includeTests?: boolean; detected?: Iterable<string> } = {},
+): boolean {
+  const marker = withProjectMarkers(opts.detected ? markerFor(lens, opts.detected) : LENSES[lens].marker, extraMarkers);
+  return scan.files.some(
+    (f) =>
+      langForFile(f.rel) &&
+      (opts.includeTests || !isTestPath(f.rel)) &&
+      readText(join(scan.repo, f.rel))
+        .split(/\r?\n/)
+        .some((l) => marker.exec(l)),
+  );
+}
+
 /**
  * The matrix's headline numbers, for the command line and the report.
  *
@@ -516,7 +534,10 @@ export function buildGuardMatrix(
  * is worth having: an audit that greps for `rate|429`, finds nothing, and files
  * ONE medium finding is doing exactly this, by hand.
  */
-export function guardTotals(rows: readonly GuardRow[]): {
+export function guardTotals(
+  rows: readonly GuardRow[],
+  markerElsewhere = false,
+): {
   handlers: number;
   unguarded: number;
   fileScoped: number;
@@ -532,7 +553,7 @@ export function guardTotals(rows: readonly GuardRow[]): {
     // Not "every row is unguarded" — that is also true of one badly-written
     // route file. It takes a handler population big enough for the absence to
     // be a property of the application rather than of a file.
-    noMarkerAnywhere: rows.length >= 3 && unguarded.length === rows.length,
+    noMarkerAnywhere: !markerElsewhere && rows.length >= 3 && unguarded.length === rows.length,
     unguardedLoginShaped: unguarded.filter((r) => r.loginShape).length,
   };
 }
@@ -542,8 +563,8 @@ function wrapsNote(r: GuardRow): string {
   return r.wraps?.length ? ` (wraps ${r.wraps.map((w) => `\`${w}()\``).join(", ")})` : "";
 }
 
-export function renderGuardsMd(rows: GuardRow[], context?: string, lens: GuardLens = "auth"): string {
-  const t = guardTotals(rows);
+export function renderGuardsMd(rows: GuardRow[], context?: string, lens: GuardLens = "auth", markerElsewhere = false): string {
+  const t = guardTotals(rows, markerElsewhere);
   const spec = LENSES[lens];
   const [present, absent, waived] = spec.verdicts;
   const throttling = lens === "throttle";

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scanRepo } from "../src/scan.js";
-import { buildGuardMatrix, contextMarkers, guardDiscovery, guardTotals, renderGuardsMd, type GuardRow } from "../src/guards.js";
+import { buildGuardMatrix, contextMarkers, guardDiscovery, guardTotals, hasMarker, renderGuardsMd, type GuardRow } from "../src/guards.js";
 
 // The entry-point × guard matrix — the vulnerability that is an ABSENCE.
 //
@@ -189,6 +189,22 @@ describe("guard matrix — an application with no auth anywhere", () => {
     });
     expect(guardTotals(mixed).noMarkerAnywhere).toBe(false);
     expect(renderGuardsMd(mixed)).not.toContain("No authentication mechanism anywhere");
+  });
+
+  it("stays quiet when the guard is a middleware set up in another file", () => {
+    const repo = scanRepo(
+      repoWith({
+        "app.js": 'const app = express();\napp.use(requireAuth);\napp.use(require("./src/a"));\n',
+        "src/a.js": "export function a(req, res) {\n  res.end(req.query.x);\n}\n",
+        "src/b.js": "export function b(req, res) {\n  res.end(req.body.y);\n}\n",
+        "src/c.js": "export function c(req, res) {\n  res.end(req.params.z);\n}\n",
+      }),
+    );
+    const behind = buildGuardMatrix(repo);
+    expect(behind.map((r) => r.state)).toEqual(["unguarded", "unguarded", "unguarded"]);
+    expect(guardTotals(behind, hasMarker(repo)).noMarkerAnywhere).toBe(false);
+    expect(renderGuardsMd(behind, undefined, "auth", hasMarker(repo))).not.toContain("No authentication mechanism anywhere");
+    expect(hasMarker(repo, "throttle")).toBe(false);
   });
 
   it("does not fire on a single badly-written route file", () => {
