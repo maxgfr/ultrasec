@@ -50,3 +50,27 @@ describe("a caller that calls the wrapper twice", () => {
     expect(found.map((f) => f.path![1]!.line)).toEqual([10]);
   });
 });
+
+describe("a caller in the wrapper's own file", () => {
+  const wrapper = "function run(cmd) {\n  execSync(cmd);\n}\n";
+  const caller =
+    'app.get("/x", (req, res) => {\n  const host = req.query.host;\n  handle(host);\n});\n\nfunction handle(req) {\n  const name = req.query.name;\n  run(name);\n}\n';
+  const head = 'const { execSync } = require("child_process");\n';
+
+  it("is reported when the wrapper is written above it, and survives --strict-scope", () => {
+    const found = commands({ "a.js": head + wrapper + caller }, { strictScope: true });
+    expect(found.map((f) => [f.source!.line, f.sourceScope])).toEqual([[11, "symbol"]]);
+    expect(found[0]!.path!.map((p) => p.line)).toEqual([11, 12, 3]);
+  });
+
+  it("is a same-function flow when the wrapper is written below it", () => {
+    const found = commands({ "a.js": head + caller + wrapper }, { strictScope: true });
+    expect(found.map((f) => [f.source!.line, f.sourceScope])).toEqual([[8, "symbol"]]);
+    expect(found[0]!.path!.map((p) => p.line)).toEqual([8, 9, 12]);
+  });
+
+  it("does not report a caller that reads no input of its own", () => {
+    const found = commands({ "a.js": `${head}${wrapper}function tick() {\n  run("date");\n}\n` });
+    expect(found).toEqual([]);
+  });
+});

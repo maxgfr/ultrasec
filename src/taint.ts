@@ -177,7 +177,7 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
   };
 
   const findings: Finding[] = [];
-  const emitted = new Set<string>();
+  const emitted = new Map<string, number>(); // id → its index in `findings`
 
   const emit = (
     sink: SinkHit,
@@ -197,8 +197,9 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
     if (opts.strictScope && sourceScope === "file") return;
 
     const id = shortHash(`${srcFile}:${srcHit.line}->${sinkFile}:${sink.line}:${sink.kind}`);
-    if (emitted.has(id)) return;
-    emitted.add(id);
+    const known = emitted.get(id);
+    // One pair, two ways to close it: the same-function one says more.
+    if (known !== undefined && !(findings[known]!.sourceScope === "file" && sourceScope === "symbol")) return;
 
     const srcStep: PathStep = {
       file: srcFile,
@@ -234,7 +235,7 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
         ? ` [${UNRESOLVED_RECEIVER}] The callee \`${sink.callee}\` was matched by NAME only — no receiver resolved and no corroborating import was visible, so this may not be a ${sink.kind} call at all. Rated below the catalog severity until you confirm what it resolves to.`
         : "";
 
-    findings.push({
+    const finding: Finding = {
       id,
       category: "taint",
       cwe: sink.cwe,
@@ -258,7 +259,9 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
       tool: "ultrasec",
       references: [cweUrl(sink.cwe)],
       status: "open",
-    });
+    };
+    if (known !== undefined) findings[known] = finding;
+    else emitted.set(id, findings.push(finding) - 1);
   };
 
   for (const file of scan.files) {
@@ -306,15 +309,15 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
 
         if (fr.depth >= MAX_DEPTH || !fr.sym) continue;
 
-        // Walk back to callers of this frame's symbol, as long as it is exported
-        // from this file. (We don't require it to be the *only* definition — a
+        // Walk back to callers of this frame's symbol; those of another file only
+        // count when it is exported from this one. (We don't require it to be the *only* definition — a
         // name shared across files shouldn't silently drop a real taint path;
         // recall-oriented, the AI adjudicates.)
         // Array.isArray guards: symbol names can collide with Object.prototype
         // members ("toString", "constructor", …), so plain-object lookups by name
         // may return inherited functions instead of undefined.
         const defs = graph.symbolDefs[fr.sym];
-        if (!Array.isArray(defs) || !defs.includes(fr.file)) continue;
+        const exported = Array.isArray(defs) && defs.includes(fr.file);
 
         // Step back to callers via the precomputed reverse index — O(callers),
         // not O(files) per frame. The index is pre-sorted by (file, line), so the
@@ -356,7 +359,16 @@ export function enumerateTaint(scan: RepoScan, graph: Graph, opts: TaintOptions 
         // preserves recall where the engine could not see the edges.
         const callerList = graph.callersBySymbol?.[fr.sym];
         for (const caller of Array.isArray(callerList) ? callerList : []) {
-          if (caller.file === fr.file) continue;
+          if (caller.file === fr.file) {
+            // A caller in the same file needs no export. One step only, and only
+            // for the input that caller reads itself: what lies above it in the
+            // file is already paired by the frame's own positional close.
+            const hop: PathStep = { file: caller.file, line: caller.line, symbol: caller.symbol, why: `calls ${fr.sym}()` };
+            if (caller.symbol !== fr.sym)
+              close({ file: caller.file, sym: caller.symbol, entryLine: caller.line, hops: [hop, ...fr.hops], depth: fr.depth + 1 }, true);
+            continue;
+          }
+          if (!exported) continue;
           if (!sameLanguage(caller.file, fr.file)) continue;
           if (!linksTo(caller.file, fr.file)) continue;
           const key = `${caller.file}#${caller.symbol ?? caller.line}`;
