@@ -139,6 +139,9 @@ const TEXT_EXTS = new Set([
   "template",
 ]);
 
+/** `.env.production`, `.env.local`…: the environment is not a file extension. */
+const ENV_FILE = /(?:^|\/)\.env\.(?!(?:.*\.)?(?:example|sample|template|dist)$)[^/]+$/i;
+
 /** True when the password component is a real literal rather than a template. */
 export function isLiteralSecret(password: string): boolean {
   const p = password.trim();
@@ -166,7 +169,7 @@ export function auditSecrets(repo: string, prune?: (rel: string) => boolean, tre
   const read = tree?.read ?? readText;
   for (const wf of tree?.files ?? walk(repo)) {
     if (prune?.(wf.rel)) continue;
-    if (!TEXT_EXTS.has(extOf(wf.rel))) continue;
+    if (!TEXT_EXTS.has(extOf(wf.rel)) && !ENV_FILE.test(wf.rel)) continue;
     const content = read(wf.abs);
     if (!content?.includes("://")) continue;
     // A credential inside an encrypted-at-rest file is ciphertext, not a leak.

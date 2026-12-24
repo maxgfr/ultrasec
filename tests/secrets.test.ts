@@ -119,4 +119,9 @@ describe("auditSecrets — what it must not miss", () => {
   it("a URI with a password and no user name", () => {
     expect(auditOf({ "app.yaml": "cache: redis://:Kf93hDk2pQ@cache.internal:6379/0\n" })).toEqual(["app.yaml:1"]);
   });
+
+  it("the .env file of one environment", () => {
+    const line = "DATABASE_URL=postgres://app:Kf93hDk2pQ@db.internal/app\n";
+    expect(auditOf({ ".env.production": line, ".env.local": line, ".env.example": line }).sort()).toEqual([".env.local:1", ".env.production:1"]);
+  });
 });

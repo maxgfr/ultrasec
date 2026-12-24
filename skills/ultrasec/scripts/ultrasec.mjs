@@ -35263,6 +35263,7 @@ var TEXT_EXTS = /* @__PURE__ */ new Set([
   "tpl",
   "template"
 ]);
+var ENV_FILE = /(?:^|\/)\.env\.(?!(?:.*\.)?(?:example|sample|template|dist)$)[^/]+$/i;
 function isLiteralSecret(password) {
   const p = password.trim();
   if (p.length < 4) return false;
@@ -35276,7 +35277,7 @@ function auditSecrets(repo, prune, tree) {
   const read = tree?.read ?? readText2;
   for (const wf of tree?.files ?? walk2(repo)) {
     if (prune?.(wf.rel)) continue;
-    if (!TEXT_EXTS.has(extOf2(wf.rel))) continue;
+    if (!TEXT_EXTS.has(extOf2(wf.rel)) && !ENV_FILE.test(wf.rel)) continue;
     const content = read(wf.abs);
     if (!content?.includes("://")) continue;
     if (encryptedShapeOf(wf.rel, content)) continue;
