@@ -61,7 +61,7 @@ export LC_ALL=C
 # Version - automatically updated by release workflow
 # Last release: https://github.com/maxgfr/package-checker.sh/releases
 # NOTE: this exact 'VERSION="..."' format is sed-matched by .releaserc.json — do not reformat.
-VERSION="1.18.32"
+VERSION="1.18.38"
 
 # Default configuration
 CONFIG_FILE=".package-checker.config.json"
@@ -590,7 +590,8 @@ EXIT CODES:
     3   Incomplete scan: a requested feed is missing or failed to load (all of
         them included), a project file could not be read or parsed, or is
         unsupported (bun.lockb without bun), a directory could not be read (other
-        project files were found), or a GitHub repository could not be fetched.
+        project files were found), a range of a source that concerns a package of
+        the project cannot be read, or a GitHub repository could not be fetched.
         The reasons are printed on stderr and in the JSON report (always written).
 
 JSON REPORT (--export-json): "vulnerabilities" and "summary", plus "incomplete"
@@ -1139,17 +1140,20 @@ search_package_json_in_repo_tree() {
     # moves while files are downloaded.
     local repo_info
     repo_info=$(github_request "https://api.github.com/repos/${repo_full_name}") || return 1
-    local default_branch ref branch_info
+    local default_branch ref branch_info branch_error
     default_branch=$(json_get_value "$repo_info" "default_branch")
     ref="$default_branch"
-    if branch_info=$(github_request "https://api.github.com/repos/${repo_full_name}/branches/${default_branch}" 2>/dev/null); then
+    branch_error=$(mktemp) || return 1
+    register_temp_file "$branch_error"
+    if branch_info=$(github_request "https://api.github.com/repos/${repo_full_name}/branches/${default_branch}" 2>"$branch_error"); then
         local commit_sha
         commit_sha=$(json_get_value "$(json_get_object "$branch_info" "commit")" "sha")
         [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]] && ref="$commit_sha"
-    elif [ "$(json_get_value "$repo_info" "size")" = 0 ]; then
+    elif [ "$(json_get_value "$repo_info" "size")" = 0 ] && grep -qF 'GitHub API error (404)' "$branch_error"; then
         # No default branch and no content: a repository without any commit
         # (GitHub answers 409 for its tree). "size" alone is not enough: it
-        # is computed asynchronously and reads 0 on fresh repositories.
+        # is computed asynchronously and reads 0 on fresh repositories. Nor is
+        # a branch request that failed otherwise (network, rate limit).
         echo "   ✗ Empty repository: nothing to scan"
         github_drop_stale_copy "$repo_dir"
         return 0
@@ -1202,6 +1206,12 @@ search_package_json_in_repo_tree() {
         rm -rf -- "$staging"
         return 1
     fi
+    # Something may have been added there during the download.
+    if { [ -e "$repo_dir" ] || [ -L "$repo_dir" ]; } && ! github_copy_is_ours "$repo_dir"; then
+        echo -e "   ${RED}❌ $repo_dir holds files that were not fetched by package-checker: it is left as it is.${NC}"
+        rm -rf -- "$staging"
+        return 1
+    fi
     if [ -e "$repo_dir" ] && ! mv -- "$repo_dir" "$staging/previous"; then
         rm -rf -- "$staging"
         return 1
@@ -1215,6 +1225,17 @@ search_package_json_in_repo_tree() {
     GITHUB_FETCHED["$repo_name"]=1
 }
 
+# The path of a file as written in a URL. Sets URL_PATH. Brackets and braces are
+# encoded for curl, which reads them as a list of URLs ("[id]/package.json").
+url_path() {
+    local char code
+    URL_PATH="${1//%/%25}"
+    for char in ' ' '#' '?' '[' ']' '{' '}'; do
+        printf -v code '%%%02X' "'$char"
+        URL_PATH="${URL_PATH//"$char"/"$code"}"
+    done
+}
+
 # Download the project files of a repository (their paths, one per line) into DIR.
 # Arguments: repository, commit or branch, name to show, DIR, paths.
 github_download_files() {
@@ -1224,7 +1245,8 @@ github_download_files() {
     while IFS= read -r file_path; do
         [ -z "$file_path" ] && continue
 
-        local raw_url="https://raw.githubusercontent.com/${repo_full_name}/${ref}/${file_path}"
+        url_path "$file_path"
+        local raw_url="https://raw.githubusercontent.com/${repo_full_name}/${ref}/${URL_PATH}"
         local file_content
         local full_path="${repo_dir}/${file_path}"
         local dir="${full_path%/*}"
@@ -1234,12 +1256,12 @@ github_download_files() {
             curl_private "${GITHUB_TOKEN:+Authorization: Bearer $GITHUB_TOKEN}" "" \
                 -fsSL --connect-timeout 10 --max-time 60 \
                 -H "User-Agent: package-checker-script" \
-                -o "$full_path" "${raw_url// /%20}" || return 1
+                -o "$full_path" "$raw_url" || return 1
         else
             file_content=$(curl_private "${GITHUB_TOKEN:+Authorization: Bearer $GITHUB_TOKEN}" "" \
                 -fsSL --connect-timeout 10 --max-time 60 \
                 -H "User-Agent: package-checker-script" \
-                "${raw_url// /%20}") || return 1
+                "$raw_url") || return 1
             printf '%s\n' "$file_content" > "$full_path" || return 1
         fi
         
@@ -1601,7 +1623,8 @@ create_package_issues() {
             status=0
             create_issue_once "$repo" "$title" "$(package_issue_body "$repo" "$pkg" "$versions")" "$open_titles" || status=$?
             [ "$status" -ne 0 ] || created=$((created + 1))
-            sleep 1  # Rate limiting
+            # Rate limiting, for a request that was sent
+            [ "$status" -eq 2 ] || sleep 1
             echo ""
         done <<< "${ISSUE_REPO_PKGS[$repo]}"
     done
@@ -2012,7 +2035,9 @@ parse_purl_to_lookup_eval() {
             sub(/^.*[\/:]/, "", segment)
             segment = tolower(segment)
             gsub(/[-_.]+/, "-", segment)
-            if (!(segment in wanted)) next
+            # The project tokens are made of plain characters: a name with any
+            # other one (look-alike letters of malware) is never filtered out.
+            if (segment !~ /[^a-z0-9-]/ && !(segment in wanted)) next
         }
         if (!purl_split(line)) next
         canon_key = PURL_TYPE ":" canon_purl_name(PURL_TYPE, PURL_NAME)
@@ -2047,10 +2072,27 @@ parse_purl_to_lookup_eval() {
 # classifies the record (JP_EVENT = open | close | scalar), keeps a stack of
 # container names ("#" for an array element) and exposes JP_PATH, e.g.
 # "/#/runs/#/results/#" inside a SARIF result. For a scalar, JP_KEY/JP_VAL hold
-# the key and the unquoted value (escapes such as \n stay literal, except "\/"
-# which is read as "/"). On close, JP_PATH is the path of the container that
-# just closed and jp_depth + 1 its depth.
+# the key and the unquoted value (escapes such as \n stay literal, except "\/",
+# read as "/", and printable ASCII: see jp_text). On close, JP_PATH is the path
+# of the container that just closed and jp_depth + 1 its depth.
 AWK_JSON_PATH='
+# A JSON string without its optional escapes: "\/" is "/", and "\u003c" is "<",
+# as the encoders of Go and Java write ranges. An escaped quote or backslash,
+# and every other escape, is left as it is.
+function jp_text(s,   out, i, c, code) {
+    out = ""
+    while ((i = index(s, "\\")) > 0) {
+        out = out substr(s, 1, i - 1)
+        c = substr(s, i + 1, 1)
+        code = tolower(substr(s, i + 2, 4))
+        if (c == "/") { out = out "/"; s = substr(s, i + 2) }
+        else if (c == "u" && code ~ /^00[2-7][0-9a-f]$/ && code !~ /^00(22|5c|7f)$/) {
+            out = out pct_decode("%" substr(code, 3))
+            s = substr(s, i + 6)
+        } else { out = out "\\" c; s = substr(s, i + 2) }
+    }
+    return out s
+}
 function jp_step(line,   k, rest) {
     gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
     JP_KEY = JP_VAL = ""
@@ -2067,8 +2109,7 @@ function jp_step(line,   k, rest) {
         sub(/"[[:space:]]*:[[:space:]]*$/, "", k)
         k = substr(k, 2)
         rest = substr(line, RLENGTH + 1)
-        # "\/" is an optional JSON escape of "/" (purls, scoped names).
-        if (index(k, "\\/")) gsub(/\\\//, "/", k)
+        k = jp_text(k)
     }
     if (rest == "{" || rest == "[") {
         JP_EVENT = "open"
@@ -2080,8 +2121,7 @@ function jp_step(line,   k, rest) {
     JP_PATH = jp_path()
     JP_KEY = k
     if (rest ~ /^".*"$/) {
-        rest = substr(rest, 2, length(rest) - 2)
-        if (index(rest, "\\/")) gsub(/\\\//, "/", rest)
+        rest = jp_text(substr(rest, 2, length(rest) - 2))
     }
     JP_VAL = rest
 }
@@ -2305,7 +2345,9 @@ parse_json_to_lookup_eval() {
     {
         jp_step($0)
         if (JP_EVENT == "open" && jp_depth == 2) {
-            pkg = jp_stack[2]; nv = 0; sev = ghsa = cve = src = ""
+            # "#" is an element of a list, which names no package.
+            pkg = jp_stack[2] == "#" ? "" : jp_stack[2]
+            nv = 0; sev = ghsa = cve = src = ""
         } else if (JP_EVENT == "scalar" && jp_depth == 2 && pkg != "") {
             if (JP_KEY == "severity") sev = JP_VAL
             else if (JP_KEY == "ghsa") ghsa = JP_VAL
@@ -2771,16 +2813,16 @@ expand_semver_range() {
 
     if [ "$op" = "~" ]; then
         if [ -z "$minor" ]; then
-            EXPANDED_RANGE=">=$lower <$((major + 1)).0.0"
+            EXPANDED_RANGE=">=$lower <$((10#$major + 1)).0.0"
         else
-            EXPANDED_RANGE=">=$lower <$major.$((minor + 1)).0"
+            EXPANDED_RANGE=">=$lower <$major.$((10#$minor + 1)).0"
         fi
     elif [ "$major" != 0 ] || [ -z "$minor" ]; then
-        EXPANDED_RANGE=">=$lower <$((major + 1)).0.0"
+        EXPANDED_RANGE=">=$lower <$((10#$major + 1)).0.0"
     elif [ "$minor" != 0 ] || [ -z "$patch" ]; then
-        EXPANDED_RANGE=">=$lower <0.$((minor + 1)).0"
+        EXPANDED_RANGE=">=$lower <0.$((10#$minor + 1)).0"
     else
-        EXPANDED_RANGE=">=$lower <0.0.$((patch + 1))"
+        EXPANDED_RANGE=">=$lower <0.0.$((10#$patch + 1))"
     fi
 }
 
@@ -2789,14 +2831,15 @@ expand_semver_range() {
 # Sets EXPANDED_RANGE ("!" when the version has no numeric part).
 expand_pessimistic_range() {
     local ver="$1"
-    [[ "$ver" =~ ^[vV]?([0-9]+(\.[0-9]+)*) ]] || { EXPANDED_RANGE="!"; return 0; }
+    [[ "$ver" =~ ^[vV]?([0-9]+!)?([0-9]+(\.[0-9]+)*) ]] || { EXPANDED_RANGE="!"; return 0; }
+    local epoch="${BASH_REMATCH[1]}"   # PEP 440: "1!2.3" is of epoch 1
     local -a parts
-    IFS='.' read -ra parts <<< "${BASH_REMATCH[1]}"
+    IFS='.' read -ra parts <<< "${BASH_REMATCH[2]}"
     local last=$(( ${#parts[@]} - 1 ))
     [ "$last" -eq 0 ] || { unset 'parts[last]'; last=$((last - 1)); }
     parts[last]=$(( 10#${parts[last]} + 1 ))
     local IFS='.'
-    EXPANDED_RANGE=">=$ver <${parts[*]}${RANGE_BOUND_SUFFIX:-}"
+    EXPANDED_RANGE=">=$ver <$epoch${parts[*]}${RANGE_BOUND_SUFFIX:-}"
 }
 
 # X-range token: an operator and a version ending in a wildcard (1.x, 1.2.*,
@@ -2808,13 +2851,14 @@ expand_pessimistic_range() {
 # the next release, as PEP 440 prefix matching does (==1.0.* has 1.0rc1).
 # Sets EXPANDED_RANGE ("!" when it cannot be expressed as one AND list).
 expand_x_range() {
-    local op="$1" base="$2" next
+    local op="$1" base="$2" next epoch=""
+    [[ "$base" != *"!"* ]] || epoch="${base%%!*}!"
     local -a parts
-    IFS='.' read -ra parts <<< "$base"
+    IFS='.' read -ra parts <<< "${base#"$epoch"}"
     local last=$(( ${#parts[@]} - 1 ))
     parts[last]=$(( 10#${parts[last]} + 1 ))
     next="${parts[*]}"
-    next="${next// /.}"
+    next="$epoch${next// /.}"
     local sfx="${RANGE_BOUND_SUFFIX:-}"
     case "$op" in
         ""|=|==) EXPANDED_RANGE=">=$base$sfx <$next$sfx" ;;
@@ -2900,7 +2944,7 @@ _prepare_range() {
             # A lone wildcard admits everything: it adds no constraint.
             "*"|x|X) continue ;;
         esac
-        if [[ "$token" =~ ^(\>=|\<=|==|!=|\>|\<|=|\^|~)?[vV]?([0-9]+(\.[0-9]+)*)\.[xX*](\.[xX*])*$ ]]; then
+        if [[ "$token" =~ ^(\>=|\<=|==|!=|\>|\<|=|\^|~)?[vV]?(([0-9]+!)?[0-9]+(\.[0-9]+)*)\.[xX*](\.[xX*])*$ ]]; then
             op="${BASH_REMATCH[1]}" ver="${BASH_REMATCH[2]}"
             case "$op" in
                 "^"|"~") expand_semver_range "$op$ver" ;;
@@ -3118,7 +3162,11 @@ range_bounds() {
             parsed="${RANGE_CACHE[$key]} ${RANGE_EXCLUDES[$key]:-}"
             [ "${parsed%% *}" != "!" ] || return 1
             for token in ${parsed//:/ }; do
-                [[ "$token" != *[0-9]* ]] || RANGE_BOUNDS+=("$token")
+                case "$token" in
+                    *[0-9]*) RANGE_BOUNDS+=("$token") ;;
+                    # A bound without a digit (">=oops") is no version.
+                    [A-Za-z]*) [ "$token" = anyof ] || return 1 ;;
+                esac
             done
         fi
         [[ "$range" == *"|"* ]] || break
@@ -3129,7 +3177,7 @@ range_bounds() {
 
 # True when a version can satisfy both ranges. Two ranges overlap when the
 # lowest version of one of them is in the other: it is one of the bounds
-# they name, the version right after it (">1.2.3"), or 0.
+# they name, the version right after it (">1.2.3", ">1.2.3-rc.1"), or 0.
 ranges_overlap() {
     local -a candidates=(0)
     local range bound base base_re='^[vV]?([0-9]+(\.[0-9]+)*)'
@@ -3137,6 +3185,7 @@ ranges_overlap() {
         range_bounds "$range" || continue
         for bound in "${RANGE_BOUNDS[@]}"; do
             candidates+=("$bound")
+            [[ "$bound" != *-* ]] || candidates+=("$bound.0")
             [[ "$bound" =~ $base_re ]] || continue
             base="${BASH_REMATCH[1]}"
             while [[ "$base" != *.*.* ]]; do base+=".0"; done
@@ -3725,7 +3774,13 @@ _mv_compare() {
                    _MV_CMP=0
                else
                    # shellcheck disable=SC2206 # node ids: digits only
-                   local -a lk=(${_MV_KIDS[$l]}); _mv_compare "${lk[0]}" ""
+                   local -a lk=(${_MV_KIDS[$l]})
+                   local kid
+                   # Every item, not the first one only: 1-0.1 is not 1 (MNG-6964).
+                   for kid in "${lk[@]}"; do
+                       _mv_compare "$kid" ""
+                       [ "$_MV_CMP" -eq 0 ] || break
+                   done
                fi ;;
         esac
         return
@@ -3919,6 +3974,13 @@ _composer_parse() {
     fi
     IFS='.' read -ra _CV_NUMS <<< "$nums"
     _CV_RANK=4 _CV_NUM=0 _CV_TAIL=""
+    # A branch (1.x-dev, 1.2.x-dev) comes after every release of its line:
+    # Composer reads 1.x-dev as 1.9999999.9999999.9999999-dev.
+    if [[ "$rest" =~ ^(\.x)+-dev$ ]]; then
+        while [ "${#_CV_NUMS[@]}" -lt 4 ]; do _CV_NUMS+=(9999999); done
+        _CV_RANK=0
+        return
+    fi
     rest="${rest#[-._]}"
     [ -z "$rest" ] && return
     # The stability word must end the suffix or be followed by a separator:
@@ -4075,6 +4137,11 @@ record_matching_advisories() {
                 *", $source, "*) source="$src0" ;;
                 *) source="${src0:+$src0${source:+, }}$source" ;;
             esac
+            # Both ranges hold the version: only the higher bound leaves both.
+            if [ -n "$f0" ] && [ -n "$fix" ]; then
+                compare_versions_eco "$CHECK_ECO" "$fix" "$f0"
+                [ "$COMPARE_RESULT" != 1 ] || f0="$fix"
+            fi
             adv_list[$idx]="$severity;${g0:-$ghsa};${c0:-$cve};$source;${f0:-$fix};${i0:-$id}"
             IFS=';' read -r severity ghsa cve source fix id <<< "${adv_list[$idx]}"
         fi
@@ -4086,9 +4153,10 @@ record_matching_advisories() {
 
 # Store the merged advisories of one finding. VULN_ADVISORIES keeps them all
 # ("rec||rec"); the VULN_METADATA_* summary uses the most severe advisory and
-# VULN_METADATA_FIX the highest fixed version (the one that fixes them all).
+# VULN_METADATA_FIX the highest fixed version (the one that fixes them all),
+# empty when an advisory has no known fix.
 finalize_advisories() {
-    local result_key="$1" rec joined="" best="" best_rank=-1 fixed=""
+    local result_key="$1" rec joined="" best="" best_rank=-1 fixed="" unfixed=false
     local severity ghsa cve source fix id
     for rec in "${adv_list[@]}"; do
         joined+="${joined:+||}$rec"
@@ -4102,8 +4170,11 @@ finalize_advisories() {
                 compare_versions_eco "$CHECK_ECO" "$fix" "$fixed"
                 [ "$COMPARE_RESULT" != 1 ] || fixed="$fix"
             fi
+        else
+            unfixed=true
         fi
     done
+    [ "$unfixed" = false ] || fixed=""
     VULN_ADVISORIES["$result_key"]="$joined"
     IFS=';' read -r severity ghsa cve source fix id <<< "$best"
     VULN_METADATA_SEVERITY["$result_key"]="$severity"
@@ -4196,12 +4267,50 @@ report_no_finding() {
     fi
 }
 
+# Go module paths of the loaded advisories, by lowercase form: the purl
+# specification lowercases them, so an SBOM or a Trivy report names
+# github.com/burntsushi/toml what advisories and go.sum call
+# github.com/BurntSushi/toml. Rebuilt when a source was loaded since.
+declare -A GO_ADVISORY_PATHS=()
+GO_ADVISORY_TABLES=""
+index_go_advisory_paths() {
+    local tables="${#VULN_EXACT_LOOKUP[@]}:${#VULN_RANGE_LOOKUP[@]}" key path
+    [ "$tables" != "$GO_ADVISORY_TABLES" ] || return 0
+    GO_ADVISORY_TABLES="$tables"
+    GO_ADVISORY_PATHS=()
+    for key in "${!VULN_EXACT_LOOKUP[@]}" "${!VULN_RANGE_LOOKUP[@]}"; do
+        [[ "$key" == golang:* ]] || continue
+        path="${key#golang:}"
+        case " ${GO_ADVISORY_PATHS[${path,,}]:-} " in
+            *" $path "*) ;;
+            *) GO_ADVISORY_PATHS["${path,,}"]+=" $path" ;;
+        esac
+    done
+}
+
+# Note a range of a source that did not match a package found in the project.
+# When a part of it cannot be read, "no match" says nothing about the package:
+# the scan is incomplete. Read once per ecosystem and range. A value with a
+# slash is a branch name that OSV lists among versions ("archive/1.0.x").
+declare -A NOTED_RANGES=()
+note_unmatched_range() {
+    local name="$1" range="$2" key="${CHECK_ECO:-npm}|$2"
+    [ -z "${NOTED_RANGES[$key]+x}" ] || return 0
+    NOTED_RANGES["$key"]=1
+    [[ "$range" != */* ]] || return 0
+    range_bounds "$range" || INCOMPLETE_REASONS+=("the range '$range' of a source cannot be read: $name was not checked against it")
+}
+
 # Probe ecosystem-specific and wildcard feeds without cross-ecosystem leakage.
 # Args: ecosystem package version source-file. With --package-name, only that
 # package (PACKAGE_FILTER = "eco:name") is reported. With CHECK_AS_RANGE=true the
 # version is a range (--package-version '^4.17.0'): an advisory matches when it
 # affects some version of that range.
+# CHECKED_VERSIONS keeps the message of each eco:name@version already compared,
+# empty when no advisory affects it: the lockfiles of a repository name the same
+# packages. The sources are all loaded before the first check.
 CHECK_AS_RANGE=false
+declare -A CHECKED_VERSIONS=()
 check_vulnerability() {
     local eco="$1" name="$2" version="$3" source="$4"
     CHECKED_PACKAGE_COUNT=$(( ${CHECKED_PACKAGE_COUNT:-0} + 1 ))
@@ -4226,7 +4335,13 @@ check_vulnerability() {
     local loose="${name,,}"
     loose="${loose//[_.]/-}"
     while [[ "$loose" == *--* ]]; do loose="${loose//--/-}"; done
-    if [ -z "${VULN_EXACT_LOOKUP[$eco:$name]+x}" ] &&
+    local -a go_paths=()
+    if [ "$eco" = golang ]; then
+        index_go_advisory_paths
+        read -ra go_paths <<< "${GO_ADVISORY_PATHS[${name,,}]:-}"
+    fi
+    if [ ${#go_paths[@]} -eq 0 ] &&
+        [ -z "${VULN_EXACT_LOOKUP[$eco:$name]+x}" ] &&
         [ -z "${VULN_RANGE_LOOKUP[$eco:$name]+x}" ] &&
         [ -z "${VULN_EXACT_LOOKUP[*:$loose]+x}" ] &&
         [ -z "${VULN_RANGE_LOOKUP[*:$loose]+x}" ]; then
@@ -4236,7 +4351,17 @@ check_vulnerability() {
     local result_key="${eco}:${name}@${version}"
     local -a probe_keys=("${eco}:${name}")
     [ "$eco" = "*" ] || probe_keys+=("*:${loose}")
-    local pk candidate lookup_key message="" found=false
+    local pk
+    for pk in "${go_paths[@]}"; do
+        [ "$pk" = "$name" ] || probe_keys+=("golang:$pk")
+    done
+    local candidate lookup_key message="" found=false known=false
+    if [ "$CHECK_AS_RANGE" = false ] && [ -n "${CHECKED_VERSIONS[$result_key]+x}" ]; then
+        known=true
+        message="${CHECKED_VERSIONS[$result_key]}"
+        [ -z "$message" ] || found=true
+        probe_keys=()
+    fi
     local -a candidates
     local -A seen_candidates=() adv_ids=()
     local -a adv_list=()
@@ -4277,7 +4402,7 @@ check_vulnerability() {
             [ -z "${seen_candidates[$lookup_key]+x}" ] || continue
             seen_candidates["$lookup_key"]=1
             if [ "$CHECK_AS_RANGE" = true ]; then
-                ranges_overlap "$version" "$candidate" || continue
+                ranges_overlap "$version" "$candidate" || { note_unmatched_range "$name" "$candidate"; continue; }
                 [ "$found" = true ] || message="(range with vulnerable versions: $candidate)"
                 found=true
                 [ "$collect" = false ] || record_matching_advisories "$lookup_key"
@@ -4289,10 +4414,13 @@ check_vulnerability() {
                 if [ "$collect" = true ]; then
                     record_matching_advisories "$lookup_key"
                 fi
+            else
+                note_unmatched_range "$name" "$candidate"
             fi
         done <<< "${VULN_RANGE_LOOKUP[$pk]:-}"
     done
 
+    [ "$known" = true ] || [ "$CHECK_AS_RANGE" = true ] || CHECKED_VERSIONS["$result_key"]="$message"
     if [ "$found" = true ]; then
         [ "$collect" = false ] || finalize_advisories "$result_key"
         echo -e "${RED}⚠️  [$source] $name@$version $message${NC}"
@@ -4331,23 +4459,26 @@ read_npm_lock() {
 }
 
 # True when entries of FILE lack the version they should have: the packages
-# they stand for are unknown. Yarn always writes one. The other formats may
-# leave it out of an odd entry (a git dependency whose package.json has none),
-# so there only a file without a single version is damaged.
+# they stand for are unknown. Yarn always writes one, and so does npm but for
+# the git and local packages package_lock_packages leaves out. The other formats
+# may leave it out of an odd entry (a git dependency whose package.json has
+# none), so there only a file without a single version is damaged.
 npm_lock_damaged() {
     local packages="${NPM_LOCK_PACKAGES[$1]:-}"$'\n'
     [[ "$packages" == *"|"$'\n'* ]] || return 1
-    [ "${1##*/}" != yarn.lock ] || return 0
+    case "${1##*/}" in yarn.lock|package-lock.json|npm-shrinkwrap.json) return 0 ;; esac
     ! [[ "$packages" =~ \|[^$'\n'] ]]
 }
 
 # True when FILE pins the packages of the package.json beside it. A lockfile
-# that is blank, not a lockfile, unreadable or damaged covers nothing.
+# that is blank, not a lockfile, unreadable or damaged covers nothing, and
+# neither does one that names no package (its header alone): the manifest then
+# says whether the project has dependencies.
 npm_lock_covers() {
     [ "${1##*/}" != bun.lockb ] || [ -n "${BUN_LOCKB_TEXT[$1]+x}" ] || return 1
     [ "${1##*/}" = bun.lockb ] || { lockfile_recognized "$1" && grep -q '[^[:space:]]' "$1"; } || return 1
     read_npm_lock "$1"
-    [ -z "${NPM_LOCK_FAILED[$1]+x}" ] && ! npm_lock_damaged "$1"
+    [ -z "${NPM_LOCK_FAILED[$1]+x}" ] && [ -n "${NPM_LOCK_PACKAGES[$1]}" ] && ! npm_lock_damaged "$1"
 }
 
 # Check every package of an npm-family lockfile.
@@ -4404,7 +4535,7 @@ package_lock_packages() {
             parent = kind[depth]
             depth++
             kind[depth] = "other"
-            names[depth] = versions[depth] = ""
+            names[depth] = versions[depth] = origins[depth] = ""
             linked[depth] = 0
             if (depth == 2 && field == "packages") {
                 kind[depth] = "packages"
@@ -4422,6 +4553,9 @@ package_lock_packages() {
             next
         }
         if (line == "}" || line == "]") {
+            # A git or local package whose package.json has no version is no
+            # release to check.
+            if (versions[depth] == "" && origins[depth] ~ /^(git|github|file):|^git\+/) names[depth] = ""
             if (names[depth] != "" && !linked[depth]) {
                 name = names[depth]; ver = versions[depth]
                 if (ver ~ /^npm:/) {
@@ -4440,6 +4574,7 @@ package_lock_packages() {
         if (kind[depth] == "modern" || kind[depth] == "legacy") {
             if (line ~ /^"version"[[:space:]]*:[[:space:]]*"/) versions[depth] = value(line)
             else if (line ~ /^"name"[[:space:]]*:[[:space:]]*"/) names[depth] = value(line)
+            else if (line ~ /^"resolved"[[:space:]]*:[[:space:]]*"/) origins[depth] = value(line)
             else if (line ~ /^"link"[[:space:]]*:[[:space:]]*true/) linked[depth] = 1
         }
     }
@@ -4522,10 +4657,13 @@ yarn_lock_packages() {
     { sub(/\r$/, "") }
     # A UTF-8 byte order mark is an encoding marker, not lockfile text.
     NR == 1 && substr($0, 1, 3) == "\357\273\277" { $0 = substr($0, 4) }
-    # Block header: one or more comma-separated descriptors ending in ":".
-    /^[^[:space:]#].*:$/ {
+    # Block header: one or more comma-separated descriptors ending in ":". Berry
+    # writes one longer than 1024 characters as an explicit key: ? "a@1, a@2",
+    # with the ":" alone on the next line.
+    /^[^[:space:]#].*:$/ || /^\? / {
         flush()
         line = $0
+        sub(/^\? /, "", line)
         sub(/:$/, "", line)
         gsub(/"/, "", line)
         sub(/,.*/, "", line)
@@ -4590,10 +4728,13 @@ pnpm_lock_packages() {
             }
             next
         }
-        # Only package-map keys, never nested dependency metadata.
-        if (line !~ /^  [^[:space:]].*:[[:space:]]*$/) next
+        # Only package-map keys, never nested dependency metadata. A key longer
+        # than 1024 characters (pnpm 6 to 8 list the peers in it) is written as
+        # an explicit one, "? key", with its fields after ":" on the next line.
+        if (line !~ /^  [^[:space:]].*:[[:space:]]*$/ && line !~ /^  \? /) next
         missing(); field_name = ""; field_version = ""
         # Remove leading whitespace
+        sub(/^  \? /, "", line)
         gsub(/^[[:space:]]+/, "", line)
         # Remove trailing colon
         gsub(/:[[:space:]]*$/, "", line)
@@ -4612,7 +4753,8 @@ pnpm_lock_packages() {
         # modern format with a name that merely starts with a digit.
         if (match(line, /\/[0-9][^\/]*$/)) {
             seg = substr(line, RSTART + 1)
-            if (seg ~ /^[0-9]+\.[0-9]+[^@]*(_|$)/) {
+            # "demo@https://host/1.2.3.tgz" ends with a file name.
+            if (seg ~ /^[0-9]+\.[0-9]+[^@]*(_|$)/ && seg !~ /\.(tgz|tar\.gz)$/ && line !~ /@[a-z+]+:/) {
                 pkg_name = substr(line, 1, RSTART - 1)
                 version = seg
                 sub(/_.*/, "", version)
@@ -4910,7 +5052,8 @@ path_ecosystem_match() {
         # pattern (e.g. */.github/workflows/*), not a literal string.
         # shellcheck disable=SC2254
         case "$file" in
-            $path_glob) ;;
+            # The scanned directory may be the first component of the path.
+            $path_glob|${path_glob#\*/}) ;;
             *) continue ;;
         esac
         IFS=',' read -ra globs <<< "$name_globs"
@@ -5116,7 +5259,7 @@ _pypi_normalize_name() {
 #     (--hash=..., --index-url, ...) are skipped (any line starting with '-'
 #     or containing a scheme://);
 #   * backslash continuations are joined before comments/options are stripped;
-#   * requirements using any operator other than '==' (>=, <=, ~=, !=, ===, >,
+#   * requirements without a '==' or '===' specifier (only >=, <=, ~=, !=, >,
 #     <) are skipped — a range is not an installed version — and so are
 #     wildcard pins such as ==1.0.*.
 # Extracted names are PEP 503-normalized.
@@ -5148,7 +5291,7 @@ analyze_requirements_txt() {
     }
     # A continuation on the last line still ends that requirement.
     END { if (pending != "") requirement(pending) }
-    function requirement(line,   eq, name, ver, br) {
+    function requirement(line,   name, spec, n, i) {
         sub(/[[:space:]]*#.*$/, "", line)          # strip inline/full comment
         sub(/;.*$/, "", line)                       # strip PEP 508 env marker
         gsub(/^[[:space:]]+/, "", line)             # trim
@@ -5156,21 +5299,20 @@ analyze_requirements_txt() {
         if (line == "") return
         if (line ~ /^-/) return                       # -r/-c/-e/--hash/--index-url
         if (line ~ /:\/\//) return                    # scheme:// (URL/VCS install)
-        gsub(/[[:space:]]*==[[:space:]]*/, "==", line)  # tolerate spaced pins
-
-        # Exact pin only: name[extras]==version, no other operator. The name
-        # char class excludes < > ! ~ =, so >=, <=, ~=, != cannot precede the
-        # ==; the [^=...] after == rejects === and operator-led versions.
-        if (line !~ /^[A-Za-z0-9._-]+(\[[^]]*\])?==[^=<>!~ ]/) return
-
-        eq = index(line, "==")
-        name = substr(line, 1, eq - 1)
-        ver  = substr(line, eq + 2)
-        br = index(name, "[")                       # strip extras
-        if (br > 0) name = substr(name, 1, br - 1)
-        sub(/[[:space:]].*$/, "", ver)              # drop any trailing tokens
-        if (ver ~ /\*/) return                        # ==1.0.* is a range, not a pin
-        if (name != "" && ver != "") print name "|" ver
+        if (!match(line, /^[A-Za-z0-9._-]+/)) return
+        name = substr(line, 1, RLENGTH)
+        line = substr(line, RLENGTH + 1)
+        sub(/^[[:space:]]*\[[^]]*\]/, "", line)      # strip extras
+        # Of the specifiers (>=3.1,==3.2), the exact pin names the version.
+        n = split(line, spec, ",")
+        for (i = 1; i <= n; i++) {
+            if (spec[i] !~ /^[[:space:]]*===?[[:space:]]*[^=<>!~[:space:]]/) continue
+            sub(/^[[:space:]]*===?[[:space:]]*/, "", spec[i])
+            sub(/[[:space:]].*$/, "", spec[i])      # drop any trailing tokens
+            if (spec[i] ~ /\*/) continue             # ==1.0.* is a range, not a pin
+            print name "|" spec[i]
+            return
+        }
     }
     ' "$lockfile" 2>/dev/null | sort -u) || { report_parser_failure "$lockfile"; return 0; }
 
@@ -5523,6 +5665,15 @@ analyze_toml_pkg_lock() {
     # Use awk to extract all packages in one pass (POSIX-compatible)
     local packages
     packages=$(set -o pipefail; awk '
+    # The value of a "key = value" line: a basic ("x") or literal string.
+    function toml_string(line,   quote, end) {
+        sub(/^[^=]*=[[:space:]]*/, "", line)
+        quote = substr(line, 1, 1)
+        if (quote != "\"" && quote != "\047") return ""
+        line = substr(line, 2)
+        end = index(line, quote)
+        return end ? substr(line, 1, end - 1) : ""
+    }
     function emit_pkg() {
         if (pkg_name != "" && pkg_version != "" && !local_pkg) {
             print pkg_name "|" pkg_version
@@ -5547,13 +5698,7 @@ analyze_toml_pkg_lock() {
         next
     }
     in_pkg && /^[[:space:]]*name[[:space:]]*=/ {
-        line = $0
-        sub(/^[[:space:]]*name[[:space:]]*=[[:space:]]*/, "", line)
-        gsub(/^[[:space:]]+/, "", line)
-        gsub(/[[:space:]]+$/, "", line)
-        gsub(/^"/, "", line)
-        gsub(/"$/, "", line)
-        pkg_name = line
+        pkg_name = toml_string($0)
         next
     }
     # uv.lock records the project itself (and workspace members) with an
@@ -5563,13 +5708,7 @@ analyze_toml_pkg_lock() {
         next
     }
     in_pkg && /^[[:space:]]*version[[:space:]]*=/ {
-        line = $0
-        sub(/^[[:space:]]*version[[:space:]]*=[[:space:]]*/, "", line)
-        gsub(/^[[:space:]]+/, "", line)
-        gsub(/[[:space:]]+$/, "", line)
-        gsub(/^"/, "", line)
-        gsub(/"$/, "", line)
-        pkg_version = line
+        pkg_version = toml_string($0)
         next
     }
     END { emit_pkg() }
@@ -6851,7 +6990,7 @@ runtime_file_kind() {
         composer.lock) RUNTIME_KIND=composer_lock ;;
         Dockerfile*|*.Dockerfile|*.dockerfile) RUNTIME_KIND=dockerfile ;;
         *.yml|*.yaml)
-            [[ "$file" == */.github/workflows/* ]] || return 1
+            [[ "$file" == */.github/workflows/* || "$file" == .github/workflows/* ]] || return 1
             RUNTIME_KIND=workflow ;;
         *) return 1 ;;
     esac
@@ -8686,6 +8825,8 @@ build_project_tokens() {
     function add(t,   n, parts, cnt, i) {
         if (t == "" || length(t) > 214) return
         n = tolower(t)
+        # A repository URL: the feeds name it without ".git".
+        if (n ~ /[^.]\.git$/) add(substr(t, 1, length(t) - 4))
         gsub(/[-_.]+/, "-", n)
         seen[n] = 1
         if (index(t, ".")) {
@@ -8738,6 +8879,94 @@ is_workspace_root() {
         [ -f "$deno" ] && grep -q '"workspace"[[:space:]]*:' "$deno" && return 0
     done
     return 1
+}
+
+# Member patterns of a workspace root, one regular expression per line ("!"
+# first when it excludes), by directory. "" when DIR is no workspace root;
+# "any" when it is one whose members cannot be told (no pattern, as pnpm
+# allows, or a glob this does not read).
+declare -A WORKSPACE_MEMBERS=()
+read_workspace_members() {
+    local dir="$1" glob patterns="" regex mark rest c
+    [ -z "${WORKSPACE_MEMBERS[$dir]+x}" ] || return 0
+    WORKSPACE_MEMBERS["$dir"]=""
+    is_workspace_root "$dir" || return 0
+    while IFS= read -r glob; do
+        mark="" regex=""
+        [[ "$glob" != "!"* ]] || { mark="!"; glob="${glob#!}"; }
+        glob="${glob#./}"
+        glob="${glob%/}"
+        [ -n "$glob" ] || continue
+        case "$glob" in *[][\(\)\\]*) patterns=""; break ;; esac
+        rest="$glob"
+        while [ -n "$rest" ]; do
+            case "$rest" in
+                "**/"*) regex+="(.*/)?"; rest="${rest:3}"; continue ;;
+                "**"*) regex+=".*"; rest="${rest:2}"; continue ;;
+            esac
+            c="${rest:0:1}" rest="${rest:1}"
+            case "$c" in
+                "*") regex+="[^/]*" ;;
+                "?") regex+="[^/]" ;;
+                "{") regex+="(" ;;
+                "}") regex+=")" ;;
+                ",") regex+="|" ;;
+                [.+^$\|]) regex+="\\$c" ;;
+                *) regex+="$c" ;;
+            esac
+        done
+        patterns+="$mark^$regex\$"$'\n'
+    done < <(workspace_globs "$dir")
+    WORKSPACE_MEMBERS["$dir"]="${patterns:-any}"
+}
+
+# The member globs a workspace root declares, one per line.
+workspace_globs() {
+    local dir="$1" file
+    if [ -f "$dir/pnpm-workspace.yaml" ]; then
+        awk '
+        function item(v) {
+            sub(/[[:space:]]+#.*$/, "", v)
+            gsub(/^[[:space:]"\047]+|[[:space:]"\047]+$/, "", v)
+            if (v != "") print v
+        }
+        { sub(/\r$/, "") }
+        /^packages:/ {
+            line = $0
+            sub(/^packages:/, "", line)
+            if (gsub(/[][]/, "", line)) { n = split(line, v, ","); for (i = 1; i <= n; i++) item(v[i]) }
+            inside = 1
+            next
+        }
+        inside && /^[[:space:]]*-[[:space:]]/ { sub(/^[[:space:]]*-/, ""); item($0); next }
+        /^[^[:space:]#]/ { inside = 0 }
+        ' "$dir/pnpm-workspace.yaml"
+        return 0
+    fi
+    for file in "$dir/package.json" "$dir/deno.json" "$dir/deno.jsonc"; do
+        [ -f "$file" ] || continue
+        # deno.jsonc may hold comment lines.
+        sed 's,^[[:space:]]*//.*,,' "$file" | json_structural_lines - | awk "$AWK_FEED_LIB$AWK_JSON_PATH"'
+        { jp_step($0) }
+        JP_EVENT == "scalar" && JP_KEY == "#" && JP_PATH ~ /^\/#\/(workspaces(\/packages)?|workspace(\/members)?)$/ { print JP_VAL }
+        '
+    done
+}
+
+# True when the workspace root DIR has the package directory MEMBER, below it.
+workspace_has_member() {
+    local dir="$1" member="${2#"$1"/}" regex found=1
+    read_workspace_members "$dir"
+    [ "${WORKSPACE_MEMBERS[$dir]}" != any ] || return 0
+    while IFS= read -r regex; do
+        [ -n "$regex" ] || continue
+        if [[ "$regex" == "!"* ]]; then
+            [[ ! "$member" =~ ${regex#!} ]] || return 1
+        elif [[ "$member" =~ $regex ]]; then
+            found=0
+        fi
+    done <<< "${WORKSPACE_MEMBERS[$dir]}"
+    return "$found"
 }
 
 # Print the path, as find reports it under DIR, of the macOS ~/Library when
@@ -8842,7 +9071,9 @@ discover_project_files() {
             # eco/parser/alias are unused here (dispatch happens later).
             IFS='|' read -r pglob nglobs _ <<< "$pentry"
             [ ${#match_args[@]} -gt 0 ] && match_args+=( -o )
-            match_args+=( '(' -path "$pglob" '(' )
+            # Scanning "requirements" itself, find prints "requirements/x"
+            # where "./requirements" gives "./requirements/x".
+            match_args+=( '(' '(' -path "$pglob" -o -path "${pglob#\*/}" ')' '(' )
             IFS=',' read -ra nglob_arr <<< "$nglobs"
             gi=0
             for ng in "${nglob_arr[@]}"; do
@@ -8866,7 +9097,7 @@ discover_project_files() {
         for rname in "${RUNTIME_FILE_NAMES[@]}"; do
             match_args+=( -o -name "$rname" )
         done
-        match_args+=( -o '(' -path '*/.github/workflows/*' '(' -name '*.yml' -o -name '*.yaml' ')' ')' )
+        match_args+=( -o '(' '(' -path '*/.github/workflows/*' -o -path '.github/workflows/*' ')' '(' -name '*.yml' -o -name '*.yaml' ')' ')' )
     fi
 
     local found=""
@@ -8884,14 +9115,14 @@ discover_project_files() {
             ignore_path="${ignore_path%/}"
             [ -n "$ignore_path" ] || continue
             [ ${#prune_args[@]} -eq 0 ] || prune_args+=( -o )
-            prune_args+=( -path "*/$ignore_path" )
+            prune_args+=( -path "*/$ignore_path" -o -path "$ignore_path" )
         done
         # The default prune list is printed (-print) so the skipped trees can
         # be counted and listed; ignore_paths are pruned silently.
         if [ "$DEFAULT_PRUNE" = true ]; then
             for ignore_path in "${DEFAULT_PRUNE_PATHS[@]}"; do
                 [ ${#default_prune_args[@]} -eq 0 ] || default_prune_args+=( -o )
-                default_prune_args+=( -path "*/$ignore_path" )
+                default_prune_args+=( -path "*/$ignore_path" -o -path "$ignore_path" )
             done
             # ~/Library: its children, except iCloud Drive (Mobile Documents)
             # and CloudStorage (Dropbox, Google Drive, OneDrive...), which
@@ -9026,7 +9257,7 @@ discover_project_files() {
             for pentry in "${selected_path_entries[@]}"; do
                 IFS='|' read -r pglob nglobs _ _ _ <<< "$pentry"
                 # shellcheck disable=SC2053 # glob patterns from the registry
-                [[ "$file" == $pglob ]] || continue
+                [[ "$file" == $pglob || "$file" == ${pglob#\*/} ]] || continue
                 IFS=',' read -ra nglob_arr <<< "$nglobs"
                 for ng in "${nglob_arr[@]}"; do
                     # shellcheck disable=SC2053
@@ -9055,12 +9286,14 @@ discover_project_files() {
     # ---- package.json files already covered by a lockfile ----
     # A lockfile pins what is installed; the manifest only declares ranges
     # (lodash ^4.17.0 would be checked as 4.17.0 while the lock has 4.18.1).
-    # Skip a package.json whose directory holds an npm-family lockfile, or
-    # whose ancestor (up to the scan root) is a workspace root with one. A
+    # Skip a package.json whose directory holds an npm-family lockfile, or that
+    # is a member of a workspace root above it (up to the scan root) with one:
+    # an example or a template outside of the workspaces is in no lockfile. A
     # lockfile that cannot be read (unreadable, not a lockfile, entries without
     # their version, or a bun.lockb bun could not print) covers nothing: the
     # manifest is scanned instead, and the lockfile is still reported as not
-    # scanned. Nor does a blank one (see npm_lock_covers).
+    # scanned. Nor does one that is blank or names no package (see
+    # npm_lock_covers).
     SKIPPED_PACKAGE_JSON_COUNT=0
     if [ -n "$PACKAGE_JSON_FILES" ] && [ -n "$LOCKFILES" ]; then
         local -A npm_lock_dirs=()
@@ -9073,7 +9306,7 @@ discover_project_files() {
             esac
         done <<< "$LOCKFILES"
         if [ ${#npm_lock_dirs[@]} -gt 0 ]; then
-            local kept="" pj dir covered
+            local kept="" pj dir covered member
             while IFS= read -r pj; do
                 [ -n "$pj" ] || continue
                 dir="${pj%/*}"
@@ -9081,12 +9314,16 @@ discover_project_files() {
                 if [ -n "${npm_lock_dirs[$dir]+x}" ]; then
                     covered=true
                 else
+                    member="$dir"
                     while [ "$dir" != "$SEARCH_DIR" ] && [[ "$dir" == */* ]]; do
                         dir="${dir%/*}"
-                        if [ -n "${npm_lock_dirs[$dir]+x}" ] && is_workspace_root "$dir"; then
+                        workspace_has_member "$dir" "$member" || continue
+                        if [ -n "${npm_lock_dirs[$dir]+x}" ]; then
                             covered=true
                             break
                         fi
+                        # A member with workspaces of its own (Yarn).
+                        member="$dir"
                     done
                 fi
                 if [ "$covered" = true ]; then
@@ -9614,7 +9851,8 @@ main() {
         if [ -n "$package_version" ] && is_version_range "$package_version"; then
             package_range=true
             CHECK_ECO="$ecosystem"
-            if ! range_bounds "$package_version"; then
+            # " " and "||" name no version at all; "*" names them all.
+            if ! range_bounds "$package_version" || { [ ${#RANGE_BOUNDS[@]} -eq 0 ] && [[ "$package_version" != *"*"* ]]; }; then
                 echo -e "${RED}❌ Error: --package-version '$package_version' is not a version range this tool can read${NC}"
                 exit "$EXIT_ERROR"
             fi
@@ -9818,7 +10056,13 @@ main() {
     if [ -n "$name" ]; then
         if [ -n "$package_version" ]; then
             CHECK_AS_RANGE="$package_range"
-            check_vulnerability "$ecosystem" "$CANON_NAME" "$package_version" "--package-name" || true
+            # A word such as "latest" can only be equal to a version of a
+            # source: when it is not, it was not compared with anything.
+            if ! check_vulnerability "$ecosystem" "$CANON_NAME" "$package_version" "--package-name" &&
+                [ "$package_range" = false ] && [[ "$package_version" != *[0-9]* ]]; then
+                echo -e "${RED}❌ Error: --package-version '$package_version' is not a version this tool can compare${NC}"
+                exit "$EXIT_ERROR"
+            fi
             CHECK_AS_RANGE=false
         fi
         sources_loaded=true
@@ -9984,6 +10228,44 @@ main() {
             # Use awk to extract all dependencies efficiently
             local deps
             deps=$(set -o pipefail; awk -v dep_pattern="$dep_types_pattern" '
+            # Lowest version a range allows: its lower bound, or the lowest one
+            # of its alternatives. "<2.0.0" names a version the range excludes:
+            # alone, it allows 0.0.0.
+            function lowest_version(range,   alts, n, i, count, tokens, t, ver, low, above) {
+                n = split(range, alts, /[|][|]?/)
+                for (i = 1; i <= n; i++) {
+                    gsub(/[<>=~^][[:space:]]+/, "&\001", alts[i])
+                    gsub(/[[:space:]]+\001/, "", alts[i])
+                    count = split(alts[i], tokens, /[[:space:]]+/)
+                    ver = ""
+                    for (t = 1; t <= count; t++) {
+                        if (tokens[t] ~ /^</) {
+                            if (ver == "") ver = tokens[t] ~ /^<=/ ? substr(tokens[t], 3) : "0.0.0"
+                            continue
+                        }
+                        above = tokens[t] ~ /^>[^=]/
+                        gsub(/^[\\^~>=<v]+/, "", tokens[t])
+                        if (tokens[t] != "") { ver = above ? next_version(tokens[t]) : tokens[t]; break }
+                    }
+                    if (ver ~ /^[0-9]/ && (low == "" || lower(ver, low))) low = ver
+                }
+                return low
+            }
+            # Lowest version above V: ">1.2.3" allows 1.2.4, ">1.2" allows 1.3.0.
+            function next_version(v,   part, n) {
+                sub(/[+].*/, "", v)
+                if (v ~ /-/) return v ".0"
+                sub(/([.][xX*])+$/, "", v)
+                n = split(v, part, ".")
+                if (v !~ /^[0-9]+([.][0-9]+)*$/ || n > 3) return v
+                part[n]++
+                return part[1] "." (n > 1 ? part[2] : 0) "." (n > 2 ? part[3] : 0)
+            }
+            function lower(a, b,   x, y, i) {
+                split(a, x, /[.+-]/); split(b, y, /[.+-]/)
+                for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) return x[i] + 0 < y[i] + 0
+                return a ~ /-/ && b !~ /-/
+            }
             BEGIN { depth=0; active=0; pending=0 }
             {
                 line = $0
@@ -10007,10 +10289,8 @@ main() {
                             # Only semver specs name a version: git+, github:,
                             # catalog:, patch:, file:, workspace:, npm: aliases,
                             # URLs and dist-tags (latest, next) do not.
-                            ver = token
-                            gsub(/^[\\^~>=<v[:space:]]+/, "", ver)
-                            gsub(/[[:space:]].*/, "", ver)
-                            if (ver ~ /^[0-9]/ && ver !~ /:/) print pkg "|" ver
+                            ver = token ~ /:/ ? "" : lowest_version(token)
+                            if (ver != "") print pkg "|" ver
                             pkg = ""
                         } else if (depth == 1) {
                             pending = 0
