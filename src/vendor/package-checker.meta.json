@@ -1,9 +1,9 @@
 {
-  "tag": "v1.19.4",
-  "scriptVersion": "1.19.4",
+  "tag": "v1.19.6",
+  "scriptVersion": "1.19.6",
   "sha256": {
-    "package-checker.sh": "ad7762f307a5fcd6b4cbad9f58e67e24c61c7f1f0c4f3b1d1262388baa02574a",
-    "package-checker-script.ts": "85265c2f4c1a7a384552b4b71281ade088540fbca424e00d49d743da31c4759f"
+    "package-checker.sh": "85a458cabb164c1c7e98c2b49e126d2cb22d8b8bc1a66fd09c6f4705d75c8ca6",
+    "package-checker-script.ts": "9a6d81cdfcd5184ea5bba66a2cb15687d2499de7ad7ec45ed05cdc2e7d979c8f"
   },
-  "syncedAt": "2026-12-30T12:52:49.011Z"
+  "syncedAt": "2026-12-31T13:10:00.952Z"
 }
